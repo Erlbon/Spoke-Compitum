@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Compitum</AssemblyName>
+    <RootNamespace>Compitum</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationIcon>Compitum.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The terminal engine and its WPF control stay in Spoke-Quadrum, the sibling folder; Compitum builds against them as they are. -->
+    <ProjectReference Include="..\..\..\Spoke-Quadrum\src\Roda.TerminalCore\Roda.TerminalCore.csproj" />
+    <Compile Include="..\..\..\Spoke-Quadrum\src\Quadrum\Terminal\WpfTerminalControl.cs" Link="Terminal\WpfTerminalControl.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Roda's typefaces: Jost, Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono (SIL Open Font License 1.1, the *-OFL.txt files beside them). -->
+    <None Include="Fonts\*.ttf;Fonts\*-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The dark and the light icon follow Windows' setting (WindowIcon); the changelog is shown in About. -->
+    <EmbeddedResource Include="Compitum.ico;Compitum-light.ico;..\..\CHANGELOG.md" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

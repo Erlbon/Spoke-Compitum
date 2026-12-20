@@ -1,0 +1,137 @@
+// Licensed under the Apache License 2.0.
+// The dispatcher's state: the sessions saved between runs, the status-line feed Claude Code writes while a session runs
+// (its context size and the account's 5-hour and weekly quota), and the settings file that asks for that feed.
+
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+
+namespace Compitum;
+
+/// <summary>What is saved about a session, so that it can rest without a process and be resumed.</summary>
+internal sealed class SessionRecord
+{
+    public string Id { get; set; } = string.Empty;
+    public string Client { get; set; } = string.Empty;
+    public string Model { get; set; } = string.Empty;
+    public string Effort { get; set; } = string.Empty;
+    public string Folder { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string ParentId { get; set; } = string.Empty;
+    public string Kind { get; set; } = string.Empty;
+    public bool RolledOver { get; set; }
+}
+
+internal sealed record QuotaWindow(double UsedPercent, DateTimeOffset ResetsAt);
+
+internal sealed record Quota(QuotaWindow? FiveHour, QuotaWindow? SevenDay, DateTimeOffset At);
+
+internal static class Dispatch
+{
+    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Compitum");
+    private static readonly string SessionsFile = Path.Combine(Folder, "sessions.json");
+    private static readonly string StatusFolder = Path.Combine(Folder, "status");
+    public static readonly string HandoverFolder = Path.Combine(Folder, "handover");
+    public static readonly string SettingsFile = Path.Combine(Folder, "claude-settings.json");
+
+    public static IReadOnlyList<SessionRecord> Load() =>
+        File.Exists(SessionsFile) ? JsonSerializer.Deserialize<List<SessionRecord>>(File.ReadAllText(SessionsFile)) ?? [] : [];
+
+    public static void Save(IEnumerable<SessionRecord> records)
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(SessionsFile, JsonSerializer.Serialize(records, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>Claude Code runs this program as its status line, and it writes what it is given to the session's own file.
+    /// The file is read by <see cref="ReadStatus"/>. Nothing is printed: the terminal shows no status line of its own.</summary>
+    public static int RunStatusLine()
+    {
+        string json = Console.In.ReadToEnd();
+        using JsonDocument doc = JsonDocument.Parse(json);
+        string id = doc.RootElement.GetProperty("session_id").GetString()!;
+        Directory.CreateDirectory(StatusFolder);
+        File.WriteAllText(Path.Combine(StatusFolder, id + ".json"), json);
+        return 0;
+    }
+
+    /// <summary>The settings file passed to Claude Code with --settings: only the status line, so the user's own settings stay as they are.</summary>
+    public static void WriteSettings()
+    {
+        Directory.CreateDirectory(Folder);
+        string command = $"\"{Environment.ProcessPath}\" --statusline";
+        File.WriteAllText(SettingsFile, JsonSerializer.Serialize(new { statusLine = new { type = "command", command } }));
+    }
+
+    /// <summary>The newest status-line feed of a session: its context size, and the account's quota as that session last saw it.</summary>
+    public static (double? ContextPercent, Quota? Quota)? ReadStatus(string id)
+    {
+        string path = Path.Combine(StatusFolder, id + ".json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+            JsonElement root = doc.RootElement;
+            double? context = root.TryGetProperty("context_window", out JsonElement c) && c.TryGetProperty("used_percentage", out JsonElement u) && u.ValueKind == JsonValueKind.Number
+                ? u.GetDouble() : null;
+            Quota? quota = null;
+            if (root.TryGetProperty("rate_limits", out JsonElement r))
+            {
+                quota = new Quota(Window(r, "five_hour"), Window(r, "seven_day"), new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            }
+            return (context, quota);
+        }
+        catch (Exception e) when (e is IOException or JsonException)
+        {
+            // The status line is writing it at this moment; the next look finds it whole.
+            return null;
+        }
+    }
+
+    private static QuotaWindow? Window(JsonElement limits, string name) =>
+        limits.TryGetProperty(name, out JsonElement w) && w.TryGetProperty("used_percentage", out JsonElement p) && w.TryGetProperty("resets_at", out JsonElement t)
+            ? new QuotaWindow(p.GetDouble(), DateTimeOffset.FromUnixTimeSeconds(t.GetInt64()))
+            : null;
+
+    private const string SummaryPrompt =
+        "Write a hand-over note so that a fresh session can carry on this work without this conversation. Say: the goal; what was decided and why; "
+        + "the state of the work now (files and branches touched, what runs, what does not); what is done; what is next; open questions; and any "
+        + "paths, commands or names the next session needs. Be concrete and short. Reply with the note only, no preamble.";
+
+    /// <summary>Asks a resting session for its hand-over note: the same session, resumed without a screen, answering once.
+    /// It reads the whole conversation, so it costs a turn of quota; that is what a roll-over costs.</summary>
+    public static async Task<string> Summarise(Client client, string id, string folder)
+    {
+        var start = new ProcessStartInfo(client.Executable)
+        {
+            WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+            CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8,
+        };
+        foreach (string a in new[] { "-p", "--resume", id, "--output-format", "text", SummaryPrompt }) start.ArgumentList.Add(a);
+
+        using Process process = Process.Start(start)!;
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        try { await process.WaitForExitAsync(limit.Token); }
+        catch (OperationCanceledException)
+        {
+            process.Kill(true);
+            throw new TimeoutException("The hand-over note took more than ten minutes.");
+        }
+        string note = (await output).Trim();
+        if (process.ExitCode != 0 || note.Length == 0) throw new InvalidOperationException((await error).Trim() is { Length: > 0 } e ? e : "The session gave no hand-over note.");
+        return note;
+    }
+
+    public static string HandoverFile(string id) => Path.Combine(HandoverFolder, id + ".md");
+
+    /// <summary>Keeps a hand-over note as a file for the session that carries on from it. A note can be long and hold any character,
+    /// so it reaches the client as an appended system prompt file, not as text on a command line.</summary>
+    public static void SaveHandover(string id, string note)
+    {
+        Directory.CreateDirectory(HandoverFolder);
+        File.WriteAllText(HandoverFile(id), note, Encoding.UTF8);
+    }
+}

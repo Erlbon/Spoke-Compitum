@@ -1,0 +1,605 @@
+// Licensed under the Apache License 2.0.
+// Compitum's window: the session list (a tree), the themed conversation (a real CLI in a ConPTY) and the side pane.
+
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+
+namespace Compitum;
+
+internal sealed class MainWindow : Window
+{
+    private static readonly string[] SideTabs = ["Changes", "Files", "Session", "Web"];
+
+    // A session is rolled over at this share of its context window, once it has been quiet for AutoQuiet (3903A).
+    private const double AutoRollPercent = 80;
+    private static readonly TimeSpan AutoQuiet = TimeSpan.FromSeconds(30);
+
+    private readonly IReadOnlyList<Client> _clients = Clients.Find();
+    private readonly List<LiveSession> _sessions = [];
+    private readonly List<SessionRecord> _orphans = [];
+    private readonly HashSet<string> _unfolded = [];
+    private readonly Dictionary<LiveSession, (MarkView Mark, TextBlock Title)> _rows = [];
+    private readonly List<MarkView> _marks = [];
+    private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly string _folder = Environment.CurrentDirectory;
+
+    private Look _look;
+    private LiveSession? _current;
+    private Quota? _quota;
+    private SetIn? _screenHost;
+    private Border? _quotaHost;
+    private TextBox? _prompt;
+    private TextBlock? _stripTitle;
+    private TextBlock? _stripContext;
+    private MarkView? _stripMark;
+    private TextBlock? _sideBody;
+    private string _promptText = string.Empty;
+    private string _sideTab = "Session";
+    private int _ticks;
+
+    public MainWindow(bool dark, string? open)
+    {
+        _look = dark ? Look.Dark : Look.Light;
+        Title = "Compitum";
+        Width = 1480;
+        Height = 900;
+        MinWidth = 1000;
+        MinHeight = 600;
+        UseLayoutRounding = true;
+        WindowIcon.Follow(this);
+
+        Dispatch.WriteSettings();
+        foreach (SessionRecord record in Dispatch.Load())
+        {
+            Client? client = _clients.FirstOrDefault(c => c.Name == record.Client);
+            if (client is null) _orphans.Add(record);
+            else Add(new LiveSession(client, record.Folder, record));
+        }
+
+        Build();
+        // --open "<client name>" starts that client at launch, for Roda's Code room to open a session directly.
+        Client? first = open is null ? null : _clients.FirstOrDefault(c => c.Name.Equals(open, StringComparison.OrdinalIgnoreCase));
+        if (first is not null) StartSession(first, first.Models.FirstOrDefault() ?? string.Empty);
+
+        _tick.Tick += (_, _) => OnTick();
+        _tick.Start();
+        Closed += (_, _) => { _tick.Stop(); Save(); foreach (LiveSession s in _sessions) s.Dispose(); };
+    }
+
+    private void Add(LiveSession s)
+    {
+        _sessions.Add(s);
+        s.Changed += () => Dispatcher.BeginInvoke(Save);
+    }
+
+    // Only a client that can resume has sessions worth keeping; the records of a client not found today are kept as they were.
+    private void Save() => Dispatch.Save(_orphans.Concat(_sessions.Where(s => s.Client.Resumes).Select(s => s.ToRecord())));
+
+    private void Build()
+    {
+        if (_screenHost is not null) _screenHost.Child = null;
+        _rows.Clear();
+        _marks.Clear();
+
+        Background = _look.Brush(_look.Room);
+        FontFamily = new FontFamily(Look.TextFont);
+
+        var root = new Grid { Margin = new Thickness(8) };
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(330) });
+
+        UIElement left = BuildList();
+        UIElement middle = BuildConversation();
+        UIElement right = BuildSidePane();
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(middle, 1);
+        Grid.SetColumn(right, 2);
+        middle.SetValue(MarginProperty, new Thickness(8, 0, 8, 0));
+        root.Children.Add(left);
+        root.Children.Add(middle);
+        root.Children.Add(right);
+        Content = root;
+
+        if (_current?.View is { } view) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Keyboard.Focus(view));
+    }
+
+    private TextBlock T(string text, double size, Color color, bool semi = false) => new()
+    {
+        Text = text,
+        FontSize = size,
+        Foreground = _look.Brush(color),
+        FontFamily = new FontFamily(size <= 11 ? Look.SmallFont : Look.TextFont),
+        FontWeight = semi ? FontWeights.SemiBold : FontWeights.Normal,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+
+    private CutPanel Pane(UIElement child, double cut = 8) => new()
+    {
+        Cut = cut, Fill = _look.Brush(_look.Card), Stroke = _look.Brush(_look.Edge), Child = child,
+    };
+
+    // ---- the list: a tree ----
+
+    private UIElement BuildList()
+    {
+        var dock = new DockPanel { Margin = new Thickness(14) };
+
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var theme = new CutButton(_look, _look == Look.Light ? "Dark" : "Light", fontSize: 12);
+        theme.Click += () =>
+        {
+            _look = _look == Look.Light ? Look.Dark : Look.Light;
+            foreach (LiveSession s in _sessions) s.ApplyLook(_look);
+            Build();
+        };
+        DockPanel.SetDock(theme, Dock.Right);
+        head.Children.Add(theme);
+        var names = new StackPanel();
+        names.Children.Add(T("Compitum", 22, _look.Text, semi: true));
+        names.Children.Add(T("where the AI clients meet", 11, _look.Subtext));
+        head.Children.Add(names);
+        DockPanel.SetDock(head, Dock.Top);
+        dock.Children.Add(head);
+
+        var add = new CutButton(_look, "New session", primary: true);
+        add.HorizontalAlignment = HorizontalAlignment.Stretch;
+        add.Margin = new Thickness(0, 0, 0, 12);
+        add.Click += () => Pick(add, _clients.Select(c => (c.Name, (Action)(() => StartSession(c, c.Models.FirstOrDefault() ?? string.Empty)))));
+        DockPanel.SetDock(add, Dock.Top);
+        dock.Children.Add(add);
+
+        var about = new CutButton(_look, "About", fontSize: 12) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+        about.Click += () => AboutWindow.ShowFor(this, _look, _clients);
+        DockPanel.SetDock(about, Dock.Bottom);
+        dock.Children.Add(about);
+
+        _quotaHost = new Border { Child = QuotaBlock() };
+        DockPanel.SetDock(_quotaHost, Dock.Bottom);
+        dock.Children.Add(_quotaHost);
+
+        var list = new StackPanel();
+        foreach (LiveSession s in _sessions.Where(IsTop)) AddBranch(list, s, 0);
+        if (_sessions.Count == 0) list.Children.Add(T("No sessions yet.", 13, _look.Subtext));
+        dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list });
+
+        return Pane(dock);
+    }
+
+    private LiveSession? Find(string id) => _sessions.FirstOrDefault(s => s.Id == id);
+
+    // A session stands at the top of the list unless it is rolled over (it is history under its successor) or was started
+    // from another session that is still in the list (it hangs under that one).
+    private bool IsTop(LiveSession s) => !s.RolledOver && !(s.Kind == "spawned" && Find(s.ParentId) is not null);
+
+    /// <summary>The sessions this one was rolled over from, nearest first. They are history: read-only and folded away.</summary>
+    private List<LiveSession> Earlier(LiveSession s)
+    {
+        var chain = new List<LiveSession>();
+        for (LiveSession? p = s.Kind == "rollover" ? Find(s.ParentId) : null; p is not null; p = p.Kind == "rollover" ? Find(p.ParentId) : null) chain.Add(p);
+        return chain;
+    }
+
+    // Sessions started from this one, or from a session it was rolled over from. They hang under it with a dashed line.
+    private IEnumerable<LiveSession> Spawned(LiveSession s)
+    {
+        var parents = Earlier(s).Select(e => e.Id).Append(s.Id).ToHashSet();
+        return _sessions.Where(c => c.Kind == "spawned" && !c.RolledOver && parents.Contains(c.ParentId));
+    }
+
+    // A row shows the state of its own session and nothing else: a session started from another never lights the one it came
+    // from, so nothing travels up the tree (the rule of 3903A).
+    private void AddBranch(StackPanel list, LiveSession s, int depth)
+    {
+        list.Children.Add(Row(s, depth));
+        List<LiveSession> earlier = Earlier(s);
+        if (earlier.Count > 0)
+        {
+            bool open = _unfolded.Contains(s.Id);
+            TextBlock fold = T($"{(open ? "\u25BE" : "\u25B8")}  {earlier.Count} earlier {(earlier.Count == 1 ? "session" : "sessions")}", 11, _look.Subtext);
+            fold.Cursor = Cursors.Hand;
+            fold.Margin = new Thickness(40 + depth * 18, 0, 0, 4);
+            fold.MouseLeftButtonUp += (_, _) => { if (!_unfolded.Remove(s.Id)) _unfolded.Add(s.Id); Build(); };
+            list.Children.Add(fold);
+            if (open) foreach (LiveSession e in earlier) list.Children.Add(Row(e, depth + 1));
+        }
+        foreach (LiveSession child in Spawned(s)) AddBranch(list, child, depth + 1);
+    }
+
+    private UIElement Row(LiveSession s, int depth)
+    {
+        bool selected = s == _current;
+        var mark = new MarkView(_look, s.State) { VerticalAlignment = VerticalAlignment.Center };
+        _marks.Add(mark);
+        TextBlock title = T(RowTitle(s), 14, s.RolledOver ? _look.Subtext : _look.Text, semi: true);
+
+        var grid = new Grid { Margin = new Thickness(8, 6, 8, 6) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var text = new StackPanel();
+        text.Children.Add(title);
+        string sub = $"{s.Client.Name}{(s.Model.Length > 0 ? " · " + Label(s.Model) : string.Empty)}";
+        text.Children.Add(T(s.Busy.Length > 0 ? s.Busy : s.RolledOver ? "rolled over · " + sub : sub, 11, _look.Subtext));
+        Grid.SetColumn(mark, 0);
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(mark);
+        grid.Children.Add(text);
+
+        _rows[s] = (mark, title);
+        var row = new CutPanel
+        {
+            Cut = 4, Cursor = Cursors.Hand, Margin = new Thickness(depth * 18, 0, 0, 4), Child = grid,
+            Fill = selected ? _look.Gradient(_look.ButtonTop, _look.ButtonBottom) : Brushes.Transparent,
+            Stroke = selected ? _look.Brush(_look.Accent) : null,
+        };
+        row.MouseLeftButtonUp += (_, _) => Open(s);
+
+        // A session started from another hangs from it by a dashed line.
+        if (s.Kind != "spawned" || depth == 0) return row;
+        var hang = new DockPanel();
+        var dashed = new Line { X1 = 0, Y1 = 0, X2 = 0, Y2 = 30, Stroke = _look.Brush(_look.Edge), StrokeDashArray = [2, 2], StrokeThickness = 1, Margin = new Thickness(8, 0, 0, 0) };
+        DockPanel.SetDock(dashed, Dock.Left);
+        hang.Children.Add(dashed);
+        row.Margin = new Thickness(0, 0, 0, 4);
+        hang.Children.Add(row);
+        hang.Margin = new Thickness((depth - 1) * 18, 0, 0, 0);
+        return hang;
+    }
+
+    // Opening a resting session starts its process again where it left off: it is picked up by its id, and it costs memory only now.
+    private void Open(LiveSession s)
+    {
+        _current = s;
+        if (!s.Running && !s.Rolling && s.Client.Resumes && !s.RolledOver)
+        {
+            s.Busy = string.Empty;
+            s.Start(_look, resume: true);
+        }
+        Build();
+    }
+
+    // A program names its window with its own file path until it sets a real title; that is not worth showing.
+    private static string RowTitle(LiveSession s) =>
+        s.Title.Length > 0 && !s.Title.Contains('\\') && !s.Title.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? s.Title : s.Client.Name;
+
+    private static string Label(string model) => model.Length == 0 ? model : char.ToUpperInvariant(model[0]) + model[1..];
+
+    // ---- quotas ----
+
+    private UIElement QuotaBlock()
+    {
+        var box = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        box.Children.Add(T("Quota", 11, _look.Subtext));
+        box.Children.Add(QuotaLine("5 h", _quota?.FiveHour, false));
+        box.Children.Add(QuotaLine("Week", _quota?.SevenDay, true));
+        string note = _quota is null
+            ? "Claude Code: no reading yet. A running session sends it."
+            : $"Claude Code, {Age(DateTimeOffset.Now - _quota.At)}. Other clients are not read yet.";
+        TextBlock n = T(note, 11, _look.Subtext);
+        n.TextWrapping = TextWrapping.Wrap;
+        n.TextTrimming = TextTrimming.None;
+        box.Children.Add(n);
+        return box;
+    }
+
+    private UIElement QuotaLine(string label, QuotaWindow? w, bool week)
+    {
+        var line = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        TextBlock name = T(label, 12, _look.Text);
+        // A window whose reset time has passed says nothing about the new one: no number, not an old one.
+        bool known = w is not null && w.ResetsAt > DateTimeOffset.Now;
+        double share = known ? Math.Clamp(w!.UsedPercent, 0, 100) / 100 : 0;
+        var bar = new Grid { Height = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(share, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - share, GridUnitType.Star) });
+        var track = new Border { Background = _look.Brush(_look.Screen), BorderBrush = _look.Brush(_look.Edge), BorderThickness = new Thickness(1) };
+        Grid.SetColumnSpan(track, 2);
+        var fill = new Border { Background = _look.Brush(share > 0.85 ? Color.FromRgb(0xB5, 0x48, 0x3C) : _look.Accent) };
+        bar.Children.Add(track);
+        bar.Children.Add(fill);
+        string reset = known ? w!.ResetsAt.ToLocalTime().ToString(week ? "ddd HH:mm" : "HH:mm") : string.Empty;
+        TextBlock value = T(known ? $"{Math.Round(w!.UsedPercent)}%  resets {reset}" : "unknown", 11, _look.Subtext);
+        Grid.SetColumn(bar, 1);
+        Grid.SetColumn(value, 2);
+        line.Children.Add(name);
+        line.Children.Add(bar);
+        line.Children.Add(value);
+        return line;
+    }
+
+    private static string Age(TimeSpan age) =>
+        age < TimeSpan.FromMinutes(1) ? "read just now" : age < TimeSpan.FromHours(1) ? $"read {(int)age.TotalMinutes} min ago" : $"read {(int)age.TotalHours} h ago";
+
+    // ---- the conversation ----
+
+    private UIElement BuildConversation()
+    {
+        var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        // Title strip: mark, title, context, and the buttons that change client, model and effort (3901A).
+        var strip = new Grid { Margin = new Thickness(14, 10, 14, 10) };
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _stripMark = new MarkView(_look, _current?.State ?? MarkState.Done, 18) { VerticalAlignment = VerticalAlignment.Center };
+        _marks.Add(_stripMark);
+        _stripTitle = T(_current is null ? "Nothing open" : RowTitle(_current), 16, _look.Text, semi: true);
+        _stripTitle.VerticalAlignment = VerticalAlignment.Center;
+        _stripContext = T(ContextText(_current), 12, _look.Subtext);
+        _stripContext.VerticalAlignment = VerticalAlignment.Center;
+        _stripContext.Margin = new Thickness(0, 0, 14, 0);
+        Grid.SetColumn(_stripMark, 0);
+        Grid.SetColumn(_stripTitle, 1);
+        Grid.SetColumn(_stripContext, 2);
+        strip.Children.Add(_stripMark);
+        strip.Children.Add(_stripTitle);
+        strip.Children.Add(_stripContext);
+
+        if (_current is { } cur)
+        {
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            var client = new CutButton(_look, cur.Client.Name + "  \u25BE", fontSize: 13);
+            client.Click += () => Pick(client, _clients.Select(c => (c.Name, (Action)(() => StartSession(c, c.Models.FirstOrDefault() ?? string.Empty, cur.Folder, cur)))));
+            buttons.Children.Add(client);
+            if (cur.Client.Models.Length > 0)
+            {
+                var model = new CutButton(_look, Label(cur.Model) + "  \u25BE", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
+                model.Click += () => Pick(model, cur.Client.Models.Select(m => (Label(m), (Action)(() => SwitchModel(cur, m)))));
+                buttons.Children.Add(model);
+            }
+            if (cur.Client.Efforts.Length > 0)
+            {
+                var effort = new CutButton(_look, (cur.Effort.Length == 0 ? "Effort" : Label(cur.Effort)) + "  \u25BE", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
+                effort.Click += () => Pick(effort, cur.Client.Efforts.Select(e => (Label(e), (Action)(() => SwitchEffort(cur, e)))));
+                buttons.Children.Add(effort);
+            }
+            if (cur.Client.Resumes && cur.Running && !cur.Rolling)
+            {
+                var roll = new CutButton(_look, "Roll over", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
+                roll.ToolTip = "Starts a fresh session with a hand-over note from this one. This session stays in the list, folded under the new one.";
+                roll.Click += () => _ = RollOver(cur);
+                buttons.Children.Add(roll);
+            }
+            Grid.SetColumn(buttons, 3);
+            strip.Children.Add(buttons);
+        }
+        CutPanel stripPane = Pane(strip);
+        Grid.SetRow(stripPane, 0);
+        grid.Children.Add(stripPane);
+
+        // The screen, set into the pane.
+        _screenHost = new SetIn(_look) { Margin = new Thickness(0, 8, 0, 8) };
+        if (_current?.View is { } view)
+        {
+            view.Margin = new Thickness(6, 6, 0, 0);
+            _screenHost.Child = view;
+        }
+        else
+        {
+            _screenHost.Child = new TextBlock
+            {
+                Text = _current is null ? "Press New session to open a CLI client here."
+                    : _current.Busy.Length > 0 ? _current.Busy
+                    : _current.RolledOver ? "This session was rolled over. It is kept in the list as history; its thread is not shown here yet."
+                    : "This session has no process. It cannot be picked up again.",
+                FontSize = 15, Foreground = _look.Brush(_look.Subtext), TextWrapping = TextWrapping.Wrap, MaxWidth = 460,
+                FontFamily = new FontFamily(Look.TextFont), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+        }
+        Grid.SetRow(_screenHost, 1);
+        grid.Children.Add(_screenHost);
+
+        // The message box under the conversation.
+        var box = new Grid { Margin = new Thickness(10) };
+        box.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        box.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _prompt = new TextBox
+        {
+            Text = _promptText, BorderThickness = new Thickness(0), Background = Brushes.Transparent, FontSize = 14,
+            Foreground = _look.Brush(_look.Text), CaretBrush = _look.Brush(_look.Text), VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 10, 0), IsEnabled = _current?.Running == true,
+        };
+        _prompt.TextChanged += (_, _) => _promptText = _prompt.Text;
+        _prompt.KeyDown += (_, e) => { if (e.Key == Key.Enter) { SendPrompt(); e.Handled = true; } };
+        var field = new SetIn(_look) { Height = 38, Child = _prompt };
+        var send = new CutButton(_look, "Send", primary: true) { Margin = new Thickness(8, 0, 0, 0) };
+        send.Click += SendPrompt;
+        Grid.SetColumn(field, 0);
+        Grid.SetColumn(send, 1);
+        box.Children.Add(field);
+        box.Children.Add(send);
+        CutPanel boxPane = Pane(box);
+        Grid.SetRow(boxPane, 2);
+        grid.Children.Add(boxPane);
+
+        return grid;
+    }
+
+    private static string ContextText(LiveSession? s) =>
+        s?.ContextPercent is { } c ? $"Context {Math.Round(c)}%" : s is { Running: true, Client.Resumes: true } ? "Context: waiting for a reading" : string.Empty;
+
+    private UIElement BuildSidePane()
+    {
+        var dock = new DockPanel { Margin = new Thickness(14) };
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        foreach (string name in SideTabs)
+        {
+            var tab = new CutButton(_look, name, primary: name == _sideTab, fontSize: 12) { Margin = new Thickness(0, 0, 6, 0) };
+            string picked = name;
+            tab.Click += () => { _sideTab = picked; RefreshSide(); Build(); };
+            tabs.Children.Add(tab);
+        }
+        DockPanel.SetDock(tabs, Dock.Top);
+        dock.Children.Add(tabs);
+
+        _sideBody = T(SideText(), 13, _look.Text);
+        _sideBody.TextWrapping = TextWrapping.Wrap;
+        _sideBody.TextTrimming = TextTrimming.None;
+        dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _sideBody });
+        return Pane(dock);
+    }
+
+    private string SideText()
+    {
+        if (_sideTab != "Session") return $"{_sideTab} is not built yet.";
+        if (_current is null) return "No session open.";
+        string kind = _current.Kind switch
+        {
+            "rollover" => "rolled over from " + (Find(_current.ParentId) is { } p ? RowTitle(p) : "an earlier session"),
+            "spawned" => "started from " + (Find(_current.ParentId) is { } q ? RowTitle(q) : "another session"),
+            _ => "started here",
+        };
+        return $"Client: {_current.Client.Name}\nModel: {(_current.Model.Length > 0 ? _current.Model : "the client's default")}\nEffort: {(_current.Effort.Length > 0 ? _current.Effort : "the client's default")}\nFolder: {_current.Folder}\n" +
+               $"Origin: {kind}\nContext: {(_current.ContextPercent is { } c ? Math.Round(c) + "%" : "no reading")}\n" +
+               $"State: {_current.State}\nProcess: {(_current.Running ? "running" : _current.Engine?.HasExited == true ? "ended, exit code " + _current.Engine.ExitCode : "none, it rests until opened")}\nId: {_current.Id}";
+    }
+
+    private void RefreshSide()
+    {
+        if (_sideBody is not null) _sideBody.Text = SideText();
+    }
+
+    // ---- actions ----
+
+    private void StartSession(Client client, string model, string? folder = null, LiveSession? from = null)
+    {
+        var session = new LiveSession(client, folder ?? _folder, from is null ? null : new SessionRecord { ParentId = from.Id, Kind = "spawned", Id = Guid.NewGuid().ToString() })
+        {
+            Model = model,
+        };
+        Add(session);
+        session.Start(_look, resume: false);
+        _current = session;
+        Save();
+        Build();
+    }
+
+    /// <summary>The session is full: ask it for a hand-over note, end it, and open a fresh session that starts from the note.
+    /// The old session stays in the list as history. Whatever goes wrong, the old session is still there to be opened again.</summary>
+    private async Task RollOver(LiveSession old)
+    {
+        old.Busy = "Writing the hand-over note...";
+        old.Rolling = true;
+        old.Rest();
+        old.State = MarkState.Working;
+        Build();
+        try
+        {
+            string note = await Dispatch.Summarise(old.Client, old.Id, old.Folder);
+            var next = new LiveSession(old.Client, old.Folder, new SessionRecord { Id = Guid.NewGuid().ToString(), Model = old.Model, Effort = old.Effort, ParentId = old.Id, Kind = "rollover" });
+            old.RolledOver = true;
+            old.State = MarkState.RolledOver;
+            old.Busy = string.Empty;
+            Add(next);
+            Dispatch.SaveHandover(next.Id, note);
+            next.Start(_look, resume: false, "The session before you was rolled over because it ran out of room; its hand-over note is in your instructions. Carry on from it, and tell me in two lines where we stand.");
+            if (_current == old) _current = next;
+            Save();
+        }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception)
+        {
+            old.Busy = "Roll-over failed: " + e.Message;
+            old.State = MarkState.Done;
+        }
+        old.Rolling = false;
+        Build();
+    }
+
+    private void SwitchModel(LiveSession s, string model)
+    {
+        s.Model = model;
+        s.Send("/model " + model);
+        Save();
+        Build();
+    }
+
+    private void SwitchEffort(LiveSession s, string effort)
+    {
+        s.Effort = effort;
+        s.Send("/effort " + effort);
+        Save();
+        Build();
+    }
+
+    private void SendPrompt()
+    {
+        if (_current is null || !_current.Running || string.IsNullOrWhiteSpace(_promptText)) return;
+        _current.Send(_promptText);
+        _promptText = string.Empty;
+        if (_prompt is not null) _prompt.Text = string.Empty;
+        Keyboard.Focus(_current.View);
+    }
+
+    private void Pick(UIElement anchor, IEnumerable<(string Label, Action Do)> items)
+    {
+        var stack = new StackPanel { Margin = new Thickness(6) };
+        var popup = new Popup { PlacementTarget = anchor, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true };
+        foreach ((string label, Action act) in items)
+        {
+            TextBlock text = T(label, 14, _look.Text);
+            text.Margin = new Thickness(10, 5, 10, 5);
+            var row = new CutPanel { Cut = 3, Cursor = Cursors.Hand, Fill = Brushes.Transparent, Child = text };
+            row.MouseEnter += (_, _) => row.Fill = _look.Gradient(_look.ButtonTop, _look.ButtonBottom);
+            row.MouseLeave += (_, _) => row.Fill = Brushes.Transparent;
+            row.MouseLeftButtonUp += (_, _) => { popup.IsOpen = false; act(); };
+            stack.Children.Add(row);
+        }
+        popup.Child = new CutPanel { Cut = 5, MinWidth = 170, Fill = _look.Brush(_look.Card), Stroke = _look.Brush(_look.Edge), Child = stack };
+        popup.IsOpen = true;
+    }
+
+    // ---- the clock ----
+
+    private void OnTick()
+    {
+        foreach (MarkView m in _marks) m.Spin();
+        if (++_ticks % 5 != 0) return;
+
+        foreach (LiveSession s in _sessions) s.RefreshState();
+        if (_ticks % 20 == 0) ReadFeeds();
+
+        foreach ((LiveSession s, (MarkView mark, TextBlock title)) in _rows)
+        {
+            mark.State = s.State;
+            title.Text = RowTitle(s);
+        }
+        if (_current is not null)
+        {
+            if (_stripMark is not null) _stripMark.State = _current.State;
+            if (_stripTitle is not null) _stripTitle.Text = RowTitle(_current);
+            if (_stripContext is not null) _stripContext.Text = ContextText(_current);
+        }
+        if (_sideTab == "Session") RefreshSide();
+    }
+
+    // Every two seconds: the context size of each running session, and the newest quota any of them has seen.
+    private void ReadFeeds()
+    {
+        foreach (LiveSession s in _sessions.Where(s => s.Running && s.Client.Resumes))
+        {
+            if (Dispatch.ReadStatus(s.Id) is not { } status) continue;
+            s.ContextPercent = status.ContextPercent;
+            if (status.Quota is { } q && (_quota is null || q.At > _quota.At)) _quota = q;
+
+            // A full session that has gone quiet is rolled over, once (3903A).
+            if (s.ContextPercent >= AutoRollPercent && !s.AutoTried && !s.Rolling && DateTime.UtcNow - s.LastOutput > AutoQuiet)
+            {
+                s.AutoTried = true;
+                _ = RollOver(s);
+            }
+        }
+        if (_quotaHost is not null) _quotaHost.Child = QuotaBlock();
+    }
+}
