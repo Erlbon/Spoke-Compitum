@@ -91,8 +91,8 @@ they read, to their makers. Their makers' terms and prices apply.
 Closing Compitum stops every session at once, also one that is working. Claude Code sessions stay in the list. The other
 sessions do not.
 
-When a Claude Code session is 80 percent full, Compitum moves the work to a new session **by itself**. This uses some of your
-quota. Read [Sessions](docs/SESSIONS.md) before you leave a session alone.
+When a Claude Code session is 80 percent full, Compitum shows it in the list. Press **Roll over** to move the work to a new
+session. This uses some of your quota. Read more in [Sessions](docs/SESSIONS.md).
 
 ## Help and contact
 
