@@ -41,7 +41,8 @@ Compitum shows the tools that it finds when it starts:
 
 ## First steps
 
-Compitum has no button to choose a folder. All new sessions use the folder that you start Compitum from.
+Compitum has no button to choose a folder. All new sessions use the folder that you start Compitum from. To change the folder,
+start Compitum again from another folder. No second window opens: the open window comes to the front and uses the new folder.
 
 1. Open a terminal in the folder of your project.
 2. Type the full path of `Compitum.exe` and press **Enter**.
@@ -60,7 +61,7 @@ You can also type directly in the conversation. There, **Ctrl+Shift+C** copies a
 | Option | What it does |
 |---|---|
 | `--open "Claude Code"` | Starts this tool at once. Use a name from the table above. |
-| `--dark` | Starts with the dark look. |
+| `--dark` | Starts with the dark look. If Compitum is already open, its look does not change. |
 
 ## What the marks mean
 

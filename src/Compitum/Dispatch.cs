@@ -31,17 +31,46 @@ internal static class Dispatch
 {
     private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Compitum");
     private static readonly string SessionsFile = Path.Combine(Folder, "sessions.json");
+    public static readonly string LockFile = Path.Combine(Folder, "compitum.lock");
     private static readonly string StatusFolder = Path.Combine(Folder, "status");
     public static readonly string HandoverFolder = Path.Combine(Folder, "handover");
     public static readonly string SettingsFile = Path.Combine(Folder, "claude-settings.json");
 
-    public static IReadOnlyList<SessionRecord> Load() =>
-        File.Exists(SessionsFile) ? JsonSerializer.Deserialize<List<SessionRecord>>(File.ReadAllText(SessionsFile)) ?? [] : [];
+    /// <param name="damaged">Where a list that cannot be read is kept, or null. The caller tells the user.</param>
+    public static IReadOnlyList<SessionRecord> Load(out string? damaged)
+    {
+        damaged = null;
+        if (!File.Exists(SessionsFile)) return [];
+        string json = File.ReadAllText(SessionsFile);
+        try
+        {
+            List<SessionRecord?> records = JsonSerializer.Deserialize<List<SessionRecord?>>(json) ?? [];
+            if (!records.Contains(null)) return records!;
+        }
+        catch (JsonException) { }
 
+        // Moved out of the way before the next save, so that nothing writes over it.
+        damaged = Path.Combine(Folder, $"sessions.damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+        File.Move(SessionsFile, damaged);
+        return [];
+    }
+
+    /// <summary>Writes a new file beside the list and then swaps it in, so that a stop halfway leaves the old list whole.</summary>
     public static void Save(IEnumerable<SessionRecord> records)
     {
         Directory.CreateDirectory(Folder);
-        File.WriteAllText(SessionsFile, JsonSerializer.Serialize(records, new JsonSerializerOptions { WriteIndented = true }));
+        string next = SessionsFile + ".tmp";
+        using (var file = new FileStream(next, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(file, records, new JsonSerializerOptions { WriteIndented = true });
+            file.Flush(flushToDisk: true);
+        }
+        for (int attempt = 1; ; attempt++)
+        {
+            try { File.Move(next, SessionsFile, overwrite: true); return; }
+            // A virus scanner or a backup that reads the list blocks the swap for a moment.
+            catch (Exception e) when (attempt < 5 && (e is IOException or UnauthorizedAccessException)) { Thread.Sleep(50); }
+        }
     }
 
     /// <summary>Claude Code runs this program as its status line, and it writes what it is given to the session's own file.

@@ -26,7 +26,8 @@ internal sealed class MainWindow : Window
     private readonly Dictionary<LiveSession, (MarkView Mark, TextBlock Title)> _rows = [];
     private readonly List<MarkView> _marks = [];
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private readonly string _folder = Environment.CurrentDirectory;
+    private string _folder = Environment.CurrentDirectory;
+    private bool _closed;
 
     private Look _look;
     private LiveSession? _current;
@@ -54,7 +55,8 @@ internal sealed class MainWindow : Window
         WindowIcon.Follow(this);
 
         Dispatch.WriteSettings();
-        foreach (SessionRecord record in Dispatch.Load())
+        IReadOnlyList<SessionRecord> saved = Dispatch.Load(out string? damaged);
+        foreach (SessionRecord record in saved)
         {
             Client? client = _clients.FirstOrDefault(c => c.Name == record.Client);
             if (client is null) _orphans.Add(record);
@@ -63,12 +65,33 @@ internal sealed class MainWindow : Window
 
         Build();
         // --open "<client name>" starts that client at launch, for Roda's Code room to open a session directly.
-        Client? first = open is null ? null : _clients.FirstOrDefault(c => c.Name.Equals(open, StringComparison.OrdinalIgnoreCase));
-        if (first is not null) StartSession(first, first.Models.FirstOrDefault() ?? string.Empty);
+        OpenByName(open);
+        if (damaged is not null)
+            ContentRendered += (_, _) => MessageBox.Show(this,
+                $"Compitum cannot read its list of sessions, because the file is damaged. The list is now empty.\n\nCompitum kept the damaged file here:\n{damaged}\n\nYour conversations are not in this file. Claude Code still has them.",
+                "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
 
         _tick.Tick += (_, _) => OnTick();
         _tick.Start();
-        Closed += (_, _) => { _tick.Stop(); Save(); foreach (LiveSession s in _sessions) s.Dispose(); };
+        Closed += (_, _) => { _closed = true; _tick.Stop(); Save(); foreach (LiveSession s in _sessions) s.Dispose(); };
+    }
+
+    private void OpenByName(string? name)
+    {
+        Client? client = name is null ? null : _clients.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (client is not null) StartSession(client, client.Models.FirstOrDefault() ?? string.Empty);
+    }
+
+    /// <summary>Compitum was started again: this window comes to the front and does what a new window would have done, with new
+    /// sessions in the folder of that start. False when this window has closed, so that the new start opens its own.</summary>
+    public bool StartedAgain(StartRequest request)
+    {
+        if (_closed) return false;
+        _folder = request.Folder;
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
+        Activate();
+        Dispatcher.BeginInvoke(() => OpenByName(request.Open));
+        return true;
     }
 
     private void Add(LiveSession s)
