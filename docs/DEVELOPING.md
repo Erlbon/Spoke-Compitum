@@ -18,7 +18,18 @@ dotnet build src/Compitum/Compitum.csproj
 
 The program is then `src\Compitum\bin\Debug\net10.0-windows\Compitum.exe`.
 
-On Linux, it builds with `-p:EnableWindowsTargeting=true`, but does not run. There are no automatic tests and no releases yet.
+On Linux, it builds with `-p:EnableWindowsTargeting=true`, but does not run. There are no automatic tests yet.
+
+## Release
+
+`pack.ps1` makes the files of a release. GitHub does this on Windows for each pull request (`.github/workflows/release.yml`), and starts the
+packed program with a PowerShell session. To release a new version, in one pull request:
+
+1. Change the version in `Directory.Build.props`.
+2. Write the release notes in `RELEASE-NOTES.md`, and name the version there. Add it to `CHANGELOG.md`.
+3. If Spoke-Quadrum's terminal has changed, change its commit in the workflow.
+
+Merge the pull request when its check passes. GitHub then publishes the release.
 
 ## How it works
 
