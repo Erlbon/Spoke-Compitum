@@ -15,7 +15,8 @@ Back to the [README](../README.md).
 
 A session in the list that is not open uses no memory. Compitum starts it again only when you click it.
 
-Use one Compitum window at a time. Two windows save the same list, and the last one to save replaces the list of the other.
+Only one Compitum window can be open. If you start Compitum again, the open window comes to the front. New sessions then use the
+folder of the last start. The sessions that are already open keep their own folder.
 
 ## Change the tool, the model or the effort
 
@@ -58,6 +59,8 @@ Everything is in `%LOCALAPPDATA%\Compitum`, as text that is not encrypted:
 | File or folder | What it is |
 |---|---|
 | `sessions.json` | The list of your Claude Code sessions: title, folder, model and effort |
+| Files with `damaged-` and a time in the name | A list that Compitum could not read. Compitum started with an empty list and kept this file. |
+| `compitum.lock` | Stops a second Compitum from using the same list. |
 | `handover` | The notes from the roll-overs |
 | `status` | The last reading of context and quota from each session |
 | `claude-settings.json` | Asks Claude Code for that reading. Your own Claude Code settings do not change. |

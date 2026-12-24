@@ -26,6 +26,8 @@ On Linux, it builds with `-p:EnableWindowsTargeting=true`, but does not run. The
   look, Metal Light or Dark.
 - **Clients:** `Clients.cs` finds the programs and makes their command lines.
 - **Command line:** `--open "<client name>"` and `--dark` are for the user. Roda's Code room can use `--open`.
+- **One copy:** `OneCopy.cs` lets one window run for each user. A second start sends its folder and `--open` to that window through a
+  named pipe, and ends with exit code 0. If the window does not answer in ten seconds, the exit code is 1.
 - **Status line:** `Compitum.exe --statusline` is for Claude Code only. Compitum passes it a settings file with `--settings`.
   Claude Code then runs this command and gives it the context and the quota.
 - **State:** `Dispatch.cs` reads and writes the files in `%LOCALAPPDATA%\Compitum`. [Sessions](SESSIONS.md) lists them.
