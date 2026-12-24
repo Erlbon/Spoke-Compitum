@@ -83,7 +83,7 @@ internal sealed class AboutWindow : Window
         string[] said =
         {
             "a crossroads: the place where several roads meet. In ancient Rome a small shrine stood at each one.",
-            "a program that brings your AI tools into one window, with a list of sessions, the conversation and a side pane. It starts the tools' own command-line programs, Claude Code and others you have installed, in a folder you choose, and draws them in Roda's look. Compitum changes nothing on the PC itself; the programs it starts do what you ask them to. It has no account of its own and never goes online itself.",
+            "a program that brings your AI tools into one window, with a list of sessions, the conversation and a side pane. It starts the tools' own command-line programs, Claude Code and others you have installed, in the folder you started Compitum from. Take care: these programs can change files and run commands on your PC. Compitum itself has no account and never goes online. It saves only its own list of sessions and notes.",
         };
         for (int i = 0; i < said.Length; i++)
         {

@@ -1,0 +1,32 @@
+# Spoke-Compitum for developers
+
+Back to the [README](../README.md).
+
+## Build
+
+You need 64-bit Windows 10 or 11 and the .NET 10 SDK.
+
+Compitum builds against the terminal engine and the terminal control of
+[Spoke-Quadrum](https://github.com/Erlbon/Spoke-Quadrum). Put both repositories in the same folder, with these names:
+
+```powershell
+git clone https://github.com/Erlbon/Spoke-Quadrum.git
+git clone https://github.com/Erlbon/Spoke-Compitum.git
+cd Spoke-Compitum
+dotnet build src/Compitum/Compitum.csproj
+```
+
+The program is then `src\Compitum\bin\Debug\net10.0-windows\Compitum.exe`.
+
+On Linux, it builds with `-p:EnableWindowsTargeting=true`, but does not run. There are no automatic tests and no releases yet.
+
+## How it works
+
+- **Look:** each session is a real command-line program in a pseudo-console (ConPTY). Compitum draws the terminal in Roda's
+  look, Metal Light or Dark.
+- **Clients:** `Clients.cs` finds the programs and makes their command lines.
+- **Command line:** `--open "<client name>"` and `--dark` are for the user. Roda's Code room can use `--open`.
+- **Status line:** `Compitum.exe --statusline` is for Claude Code only. Compitum passes it a settings file with `--settings`.
+  Claude Code then runs this command and gives it the context and the quota.
+- **State:** `Dispatch.cs` reads and writes the files in `%LOCALAPPDATA%\Compitum`. [Sessions](SESSIONS.md) lists them.
+- **Changelog:** `CHANGELOG.md` is built into the program and shown in **About**.
