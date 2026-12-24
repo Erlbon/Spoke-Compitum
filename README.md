@@ -10,9 +10,13 @@ for Windows, but it also works alone.
 > Start Compitum only in a folder that you have a copy of. The AI tools can change and delete files and run commands on
 > your PC. Compitum does not check what they do, and it cannot undo it. Read each question from the tool before you say yes.
 
-## There is no download yet
+## Download
 
-Compitum is new and has no release. To try it now, build it yourself: see [Developing](docs/DEVELOPING.md).
+1. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64).
+2. Download the zip from the [latest release](https://github.com/Erlbon/Spoke-Compitum/releases/latest).
+3. Unpack it, and follow [First steps](#first-steps).
+
+Compitum is new, and this is an early version. The files are not signed, so Windows may warn the first time.
 
 ## What it can do
 
@@ -45,7 +49,8 @@ Compitum has no button to choose a folder. All new sessions use the folder that 
 start Compitum again from another folder. No second window opens: the open window comes to the front and uses the new folder.
 
 1. Open a terminal in the folder of your project.
-2. Type the full path of `Compitum.exe` and press **Enter**.
+2. Type the full path of `Compitum.exe` and press **Enter**. If you start it with a double-click, the sessions work in
+   Compitum's own folder.
 3. Press **New session** and choose a tool. The tool starts at once.
 4. Look at **Folder** in the **Session** tab. Make sure that it is the correct folder.
 5. Type in the box below the conversation, then press **Enter** or **Send**.
