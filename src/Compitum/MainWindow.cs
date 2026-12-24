@@ -368,7 +368,7 @@ internal sealed class MainWindow : Window
             if (cur.Client.Resumes && cur.Running && !cur.Rolling)
             {
                 var roll = new CutButton(_look, "Roll over", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
-                roll.ToolTip = "Starts a fresh session with a hand-over note from this one. This session stays in the list, folded under the new one.";
+                roll.ToolTip = "Stops this session and starts a new one with a hand-over note from it. Writing the note uses some of your quota.\nThis session stays in the list, folded under the new one.";
                 roll.Click += () => _ = RollOver(cur);
                 buttons.Children.Add(roll);
             }
