@@ -15,9 +15,9 @@ internal sealed class MainWindow : Window
 {
     private static readonly string[] SideTabs = ["Changes", "Files", "Session", "Web"];
 
-    // A session is rolled over at this share of its context window, once it has been quiet for AutoQuiet (3903A).
-    private const double AutoRollPercent = 80;
-    private static readonly TimeSpan AutoQuiet = TimeSpan.FromSeconds(30);
+    // From this share of its context window a session is shown as almost full. The user rolls it over: a quiet screen can
+    // also be an open question or a long command, and a roll-over would stop both.
+    private const double FullPercent = 80;
 
     private readonly IReadOnlyList<Client> _clients = Clients.Find();
     private readonly List<LiveSession> _sessions = [];
@@ -216,7 +216,7 @@ internal sealed class MainWindow : Window
         bool selected = s == _current;
         var mark = new MarkView(_look, s.State) { VerticalAlignment = VerticalAlignment.Center };
         _marks.Add(mark);
-        TextBlock title = T(RowTitle(s), 14, s.RolledOver ? _look.Subtext : _look.Text, semi: true);
+        TextBlock title = T(ListTitle(s), 14, s.RolledOver ? _look.Subtext : _look.Text, semi: true);
 
         var grid = new Grid { Margin = new Thickness(8, 6, 8, 6) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
@@ -266,6 +266,11 @@ internal sealed class MainWindow : Window
     // A program names its window with its own file path until it sets a real title; that is not worth showing.
     private static string RowTitle(LiveSession s) =>
         s.Title.Length > 0 && !s.Title.Contains('\\') && !s.Title.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? s.Title : s.Client.Name;
+
+    private static bool AlmostFull(LiveSession s) => s.Running && s.ContextPercent >= FullPercent;
+
+    // The list says it too, because a session that fills up is often not the one on the screen.
+    private static string ListTitle(LiveSession s) => AlmostFull(s) ? $"{Math.Round(s.ContextPercent!.Value)}% full · {RowTitle(s)}" : RowTitle(s);
 
     private static string Label(string model) => model.Length == 0 ? model : char.ToUpperInvariant(model[0]) + model[1..];
 
@@ -428,7 +433,7 @@ internal sealed class MainWindow : Window
     }
 
     private static string ContextText(LiveSession? s) =>
-        s?.ContextPercent is { } c ? $"Context {Math.Round(c)}%" : s is { Running: true, Client.Resumes: true } ? "Context: waiting for a reading" : string.Empty;
+        s?.ContextPercent is { } c ? $"Context {Math.Round(c)}%" + (AlmostFull(s) ? " · almost full, roll over soon" : string.Empty) : s is { Running: true, Client.Resumes: true } ? "Context: waiting for a reading" : string.Empty;
 
     private UIElement BuildSidePane()
     {
@@ -498,17 +503,18 @@ internal sealed class MainWindow : Window
         try
         {
             string note = await Dispatch.Summarise(old.Client, old.Id, old.Folder);
-            var next = new LiveSession(old.Client, old.Folder, new SessionRecord { Id = Guid.NewGuid().ToString(), Model = old.Model, Effort = old.Effort, ParentId = old.Id, Kind = "rollover" });
+            string id = Guid.NewGuid().ToString();
+            Dispatch.SaveHandover(id, note);
+            var next = new LiveSession(old.Client, old.Folder, new SessionRecord { Id = id, Model = old.Model, Effort = old.Effort, ParentId = old.Id, Kind = "rollover" });
             old.RolledOver = true;
             old.State = MarkState.RolledOver;
             old.Busy = string.Empty;
             Add(next);
-            Dispatch.SaveHandover(next.Id, note);
             next.Start(_look, resume: false, "The session before you was rolled over because it ran out of room; its hand-over note is in your instructions. Carry on from it, and tell me in two lines where we stand.");
             if (_current == old) _current = next;
             Save();
         }
-        catch (Exception e) when (e is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception)
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception or System.IO.IOException or UnauthorizedAccessException)
         {
             old.Busy = "Roll-over failed: " + e.Message;
             old.State = MarkState.Done;
@@ -573,7 +579,7 @@ internal sealed class MainWindow : Window
         foreach ((LiveSession s, (MarkView mark, TextBlock title)) in _rows)
         {
             mark.State = s.State;
-            title.Text = RowTitle(s);
+            title.Text = ListTitle(s);
         }
         if (_current is not null)
         {
@@ -592,13 +598,6 @@ internal sealed class MainWindow : Window
             if (Dispatch.ReadStatus(s.Id) is not { } status) continue;
             s.ContextPercent = status.ContextPercent;
             if (status.Quota is { } q && (_quota is null || q.At > _quota.At)) _quota = q;
-
-            // A full session that has gone quiet is rolled over, once (3903A).
-            if (s.ContextPercent >= AutoRollPercent && !s.AutoTried && !s.Rolling && DateTime.UtcNow - s.LastOutput > AutoQuiet)
-            {
-                s.AutoTried = true;
-                _ = RollOver(s);
-            }
         }
         if (_quotaHost is not null) _quotaHost.Child = QuotaBlock();
     }

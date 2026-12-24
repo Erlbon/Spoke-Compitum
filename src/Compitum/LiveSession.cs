@@ -45,8 +45,6 @@ internal sealed class LiveSession : IDisposable
     /// <summary>True while the hand-over note is being written; the session must not be opened until it is done.</summary>
     public bool Rolling { get; set; }
 
-    /// <summary>Set once the dispatcher has tried to roll the session over by itself, so that it never tries twice.</summary>
-    public bool AutoTried { get; set; }
     public MarkState State { get; set; }
     public DateTime LastOutput { get; private set; } = DateTime.UtcNow;
     public TerminalEngineSession? Engine { get; private set; }

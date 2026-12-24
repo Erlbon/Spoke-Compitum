@@ -29,14 +29,11 @@ The buttons are above the conversation.
 
 A Claude Code session can hold only so much text. A roll-over starts a new session with a note about the work so far.
 
-It starts in two ways:
-
-- You press **Roll over**.
-- The session is 80 percent full and nothing has changed on its screen for 30 seconds. Compitum then starts it without a
-  question. You cannot turn this off.
+When a session is 80 percent full, the list shows how full it is. Press **Roll over** when it suits you. Compitum never starts a
+roll-over by itself.
 
 > [!WARNING]
-> Answer Claude Code's questions, and finish long commands, before the session is 80 percent full. A roll-over stops the old
+> Answer Claude Code's questions, and let long commands finish, before you press **Roll over**. A roll-over stops the old
 > session at once, with a question or a command that is still open. The new session then starts to work by itself.
 
 What Compitum does:
