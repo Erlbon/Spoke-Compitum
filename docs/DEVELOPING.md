@@ -18,7 +18,7 @@ dotnet build src/Compitum/Compitum.csproj
 
 The program is then `src\Compitum\bin\Debug\net10.0-windows\Compitum.exe`.
 
-On Linux, it builds with `-p:EnableWindowsTargeting=true`, but does not run. There are no automatic tests yet.
+On Linux, it builds with `-p:EnableWindowsTargeting=true`, but does not run. The tests run only on GitHub.
 
 ## Release
 
