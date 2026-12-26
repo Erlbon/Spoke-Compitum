@@ -18,12 +18,13 @@ dotnet build src/Compitum/Compitum.csproj
 
 The program is then `src\Compitum\bin\Debug\net10.0-windows\Compitum.exe`.
 
-On Linux, it builds with `-p:EnableWindowsTargeting=true`, but does not run. There are no automatic tests yet.
+On Linux, it builds with `-p:EnableWindowsTargeting=true`, but does not run. The tests run only on GitHub.
 
 ## Release
 
 `pack.ps1` makes the files of a release. GitHub does this on Windows for each pull request (`.github/workflows/release.yml`), and starts the
-packed program with a PowerShell session. To release a new version, in one pull request:
+packed program with a PowerShell session. `tests/Check-Sessions.ps1` then checks the quota, `--continue` and the question before
+closing, with a stand-in for Claude Code. To release a new version, in one pull request:
 
 1. Change the version in `Directory.Build.props`.
 2. Write the release notes in `RELEASE-NOTES.md`, and name the version there. Add it to `CHANGELOG.md`.
@@ -37,9 +38,11 @@ Merge the pull request when its check passes. GitHub then publishes the release.
   look, Metal Light or Dark.
 - **Clients:** `Clients.cs` finds the programs and makes their command lines.
 - **Command line:** `--open "<client name>"` and `--dark` are for the user. Roda's Code room can use `--open`.
-- **One copy:** `OneCopy.cs` lets one window run for each user. A second start sends its folder and `--open` to that window through a
+  `--continue "<session id>"` continues a Claude Code session of the folder that Compitum starts in.
+- **One copy:** `OneCopy.cs` lets one window run for each user. A second start sends its folder, `--open` and `--continue` to that window through a
   named pipe, and ends with exit code 0. If the window does not answer in ten seconds, the exit code is 1.
 - **Status line:** `Compitum.exe --statusline` is for Claude Code only. Compitum passes it a settings file with `--settings`.
-  Claude Code then runs this command and gives it the context and the quota.
+  Claude Code then runs this command and gives it the context and the quota. If Spoke-Struo's folder is there, the command also
+  writes the quota to `quota\claude-code-cli.json` in it, in the form of Spoke-Struo's own status line.
 - **State:** `Dispatch.cs` reads and writes the files in `%LOCALAPPDATA%\Compitum`. [Sessions](SESSIONS.md) lists them.
 - **Changelog:** `CHANGELOG.md` is built into the program and shown in **About**.

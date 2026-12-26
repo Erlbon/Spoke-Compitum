@@ -5,7 +5,8 @@ Back to the [README](../README.md).
 ## Close and continue
 
 > [!WARNING]
-> Wait until the tools are quiet before you close Compitum. Closing stops every session at once and does not ask you first.
+> Wait until the tools are quiet before you close Compitum. Closing stops every session. Compitum asks you first if it sees that
+> a session works or needs you, but it guesses this from the screen. When Windows shuts down, it does not ask.
 > A tool that is changing files stops in the middle. Compitum cannot undo what it has done.
 
 | Session | After you close Compitum |
@@ -17,6 +18,9 @@ A session in the list that is not open uses no memory. Compitum starts it again 
 
 Only one Compitum window can be open. If you start Compitum again, the open window comes to the front. New sessions then use the
 folder of the last start. The sessions that are already open keep their own folder.
+
+To continue a Claude Code session that ran outside Compitum, start `Compitum.exe --continue "session id"` in the folder that the
+session ran in. Claude Code finds a session only from its own folder.
 
 ## Change the tool, the model or the effort
 

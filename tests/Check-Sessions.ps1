@@ -1,0 +1,128 @@
+# Checks the packed program with a stand-in for Claude Code: the quota that it passes on to Spoke-Struo, --continue, and the
+# question before it closes. For the build computers of GitHub, not for your own PC: it uses the real list of sessions.
+param([Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$Pictures)
+$ErrorActionPreference = 'Stop'
+if (-not $env:GITHUB_ACTIONS) { throw 'This test changes your list of sessions. It runs only on GitHub.' }
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type -Namespace Test -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+
+$dir = Join-Path ([IO.Path]::GetTempPath()) "compitum-$([guid]::NewGuid().ToString('N'))"
+Expand-Archive $Zip "$dir\app"
+$Pictures = (New-Item -ItemType Directory -Force $Pictures).FullName
+$exe = @(Get-ChildItem "$dir\app" -Recurse -Filter Compitum.exe)[0].FullName
+$one = (New-Item -ItemType Directory "$dir\one").FullName
+$two = (New-Item -ItemType Directory "$dir\two").FullName
+$struo = "$dir\struo"
+$env:STRUO_HOME = $struo
+
+# --- 1. the quota ---
+function Send-Status([string]$json) {
+    $s = [Diagnostics.ProcessStartInfo]::new($exe, '--statusline')
+    $s.UseShellExecute = $false; $s.RedirectStandardInput = $true
+    $p = [Diagnostics.Process]::Start($s)
+    $p.StandardInput.Write($json); $p.StandardInput.Close()
+    if (-not $p.WaitForExit(20000)) { $p.Kill(); throw 'The status line does not end' }
+    if ($p.ExitCode -ne 0) { throw "The status line ended with $($p.ExitCode)" }
+}
+$file = "$struo\quota\claude-code-cli.json"
+$reset = [DateTimeOffset]::UtcNow.AddHours(2).ToUnixTimeSeconds()
+$full = '{"session_id":"test","rate_limits":{"five_hour":{"used_percentage":45.5,"resets_at":' + $reset + '},"seven_day":{"used_percentage":null,"resets_at":' + $reset + '}}}'
+Send-Status $full
+if (Test-Path $struo) { throw 'It made a folder for Spoke-Struo on a PC without it' }
+$null = New-Item -ItemType Directory "$struo\quota"
+'{"schema":1,"label":"Claude Code CLI (Max)","plan":"Max","planCheckedAt":"2026-12-26T10:00:00+01:00"}' | Set-Content $file
+Send-Status $full
+$raw = Get-Content $file -Raw
+$q = $raw | ConvertFrom-Json -DateKind String
+if ($q.schema -ne 1 -or $q.fiveHour.usedPercent -ne 45.5 -or $null -ne $q.sevenDay -or $q.plan -ne 'Max' -or $q.planCheckedAt -ne '2026-12-26T10:00:00+01:00' -or
+    [DateTimeOffset]::Parse($q.fiveHour.resetsAt).ToUnixTimeSeconds() -ne $reset) { throw "The quota file is wrong: $raw" }
+Send-Status '{"session_id":"test"}'
+if ((Get-Content $file -Raw) -ne $raw) { throw 'A status without a quota changed the quota file' }
+if (@(Get-ChildItem "$struo\quota").Count -ne 1) { throw 'A temporary file was left behind' }
+'The quota reaches Spoke-Struo, and an unknown figure stays unknown.'
+
+# --- a stand-in for Claude Code: it notes how it was started, and then writes all the time ---
+$source = @'
+using System; using System.IO; using System.Threading;
+static class Fake { static void Main(string[] a) {
+    File.AppendAllText(Path.Combine(Environment.GetEnvironmentVariable("FAKE_CLAUDE"), "starts.txt"), Environment.CurrentDirectory + "|" + string.Join(" ", a) + "\n");
+    while (true) { Console.Write("."); Thread.Sleep(300); } } }
+'@
+Set-Content "$dir\fake.cs" $source
+$null = New-Item -ItemType Directory "$dir\bin"
+& powershell.exe -NoProfile -Command "Add-Type -Path '$dir\fake.cs' -OutputAssembly '$dir\bin\claude.exe' -OutputType ConsoleApplication"
+if (-not (Test-Path "$dir\bin\claude.exe")) { throw 'The stand-in was not made' }
+$env:FAKE_CLAUDE = $dir
+$env:PATH = "$dir\bin;$env:PATH"
+
+function Start-Compitum([string]$folder, [string[]]$with) {
+    $p = Start-Process $exe -ArgumentList $with -WorkingDirectory $folder -PassThru
+    $null = $p.Handle
+    $p
+}
+function Wait-Window($p) {
+    for ($i = 0; $i -lt 90 -and $p.MainWindowHandle -eq 0; $i++) {
+        if ($p.HasExited) { throw "Compitum ended with $($p.ExitCode)" }
+        Start-Sleep -Milliseconds 500; $p.Refresh()
+    }
+    if ($p.MainWindowHandle -eq 0) { throw 'Compitum showed no window' }
+}
+function Wait-Start([string]$folder, [string]$id) {
+    for ($i = 0; $i -lt 40; $i++) {
+        $lines = @(Get-Content "$dir\starts.txt" -ErrorAction SilentlyContinue)
+        if (@($lines | Where-Object { $_.StartsWith("$folder|--resume $id ") }).Count -eq 1) { return }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "Session $id was not continued once in ${folder}: $($lines -join ' / ')"
+}
+$auto = [System.Windows.Automation.AutomationElement]
+function Answer-Question($p, [string]$button) {
+    $null = $p.CloseMainWindow()
+    $and = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.PropertyCondition]::new($auto::NameProperty, 'Close Compitum'),
+        [System.Windows.Automation.PropertyCondition]::new($auto::ProcessIdProperty, $p.Id))
+    for ($i = 0; $i -lt 30 -and -not $question; $i++) {
+        Start-Sleep -Milliseconds 500
+        $question = $auto::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $and)
+    }
+    if (-not $question) { throw 'Compitum did not ask before it closed' }
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $picture = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+    [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $picture.Save("$Pictures\close-$button.png")
+    # Windows' own message box: its buttons have the numbers 1 (OK) and 2 (Cancel). 0xF5 is a click.
+    $null = [Test.User32]::PostMessage([Test.User32]::GetDlgItem([IntPtr]$question.Current.NativeWindowHandle, @{ cancel = 2; ok = 1 }[$button]), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+}
+
+# --- 2. --continue: at the start, from a second start, and for a session that is already open ---
+$a = [guid]::NewGuid().ToString(); $b = [guid]::NewGuid().ToString()
+$p = Start-Compitum $one '--continue', $a
+try {
+    Wait-Window $p
+    Wait-Start $one $a
+    foreach ($id in $b, $b) {
+        $second = Start-Compitum $two '--continue', $id
+        if (-not $second.WaitForExit(20000) -or $second.ExitCode -ne 0) { throw 'The second start did not hand over' }
+        Wait-Start $two $id
+    }
+    Start-Sleep -Seconds 2
+    Wait-Start $two $b   # still only once
+    'Sessions are continued by their id, in their own folder, and only once.'
+
+    # --- 3. the question ---
+    Answer-Question $p 'cancel'
+    if ($p.WaitForExit(3000)) { throw 'Compitum closed after Cancel' }
+    Answer-Question $p 'ok'
+    if (-not $p.WaitForExit(20000)) { throw 'Compitum did not close after OK' }
+}
+finally { if (-not $p.HasExited) { $p.Kill() } }
+
+$p = Start-Compitum $one '--open', 'PowerShell'
+try {
+    Wait-Window $p
+    Start-Sleep -Seconds 5
+    $null = $p.CloseMainWindow()
+    if (-not $p.WaitForExit(20000)) { throw 'Compitum asked, or did not close, with only an unused PowerShell and resting sessions' }
+}
+finally { if (-not $p.HasExited) { $p.Kill() } }
+'Compitum asks before it stops work, and only then.'

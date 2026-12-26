@@ -29,6 +29,9 @@ internal sealed class MainWindow : Window
     private string _folder = Environment.CurrentDirectory;
     private bool _closed;
 
+    /// <summary>False when Windows shuts down.</summary>
+    public bool AskBeforeClosing { get; set; } = true;
+
     private Look _look;
     private LiveSession? _current;
     private Quota? _quota;
@@ -43,7 +46,7 @@ internal sealed class MainWindow : Window
     private string _sideTab = "Session";
     private int _ticks;
 
-    public MainWindow(bool dark, string? open)
+    public MainWindow(bool dark, StartRequest start)
     {
         _look = dark ? Look.Dark : Look.Light;
         Title = "Compitum";
@@ -65,7 +68,8 @@ internal sealed class MainWindow : Window
 
         Build();
         // --open "<client name>" starts that client at launch, for Roda's Code room to open a session directly.
-        OpenByName(open);
+        OpenByName(start.Open);
+        if (start.Continue is not null) ContentRendered += (_, _) => { if (!_continued) { _continued = true; Continue(start); } };
         if (damaged is not null)
             ContentRendered += (_, _) => MessageBox.Show(this,
                 $"Compitum cannot read its list of sessions, because the file is damaged. The list is now empty.\n\nCompitum kept the damaged file here:\n{damaged}\n\nYour conversations are not in this file. Claude Code still has them.",
@@ -74,6 +78,40 @@ internal sealed class MainWindow : Window
         _tick.Tick += (_, _) => OnTick();
         _tick.Start();
         Closed += (_, _) => { _closed = true; _tick.Stop(); Save(); foreach (LiveSession s in _sessions) s.Dispose(); };
+    }
+
+    private bool _continued;
+
+    /// <summary>--continue "id": opens a Claude Code session that ran somewhere else, such as a background job of Spoke-Struo.
+    /// Claude Code finds a session only from the folder that it ran in.</summary>
+    private void Continue(StartRequest start)
+    {
+        if (Find(start.Continue!) is { } known) { Open(known); return; }
+        Client? client = _clients.FirstOrDefault(c => c.Resumes);
+        if (client is null)
+        {
+            MessageBox.Show(this, "Compitum cannot find Claude Code on this PC, so it cannot continue the session.", "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var session = new LiveSession(client, start.Folder, new SessionRecord { Id = start.Continue! });
+        Add(session);
+        Open(session);
+        Save();
+    }
+
+    /// <summary>Asks before it stops work: a Claude Code session that works or needs the user, a roll-over, or a used session of
+    /// a tool that cannot be continued later.</summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.Cancel || !AskBeforeClosing) return;
+        List<LiveSession> lost = [.. _sessions.Where(s => s.LosesWork)];
+        if (lost.Count == 0) return;
+        string names = string.Join("\n", lost.Take(8).Select(s => RowTitle(s) == s.Client.Name ? s.Client.Name : $"{s.Client.Name}: {RowTitle(s)}"))
+            + (lost.Count > 8 ? $"\nand {lost.Count - 8} more" : string.Empty);
+        e.Cancel = MessageBox.Show(this,
+            $"These sessions are working, or you cannot continue them later:\n\n{names}\n\nIf you close Compitum, they stop, and you can lose unsaved work.",
+            "Close Compitum", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK;
     }
 
     private void OpenByName(string? name)
@@ -90,7 +128,11 @@ internal sealed class MainWindow : Window
         _folder = request.Folder;
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
-        Dispatcher.BeginInvoke(() => OpenByName(request.Open));
+        Dispatcher.BeginInvoke(() =>
+        {
+            OpenByName(request.Open);
+            if (request.Continue is not null) Continue(request);
+        });
         return true;
     }
 
