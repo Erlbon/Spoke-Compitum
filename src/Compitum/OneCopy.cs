@@ -1,5 +1,5 @@
 // Licensed under the Apache License 2.0.
-// One running copy for each user, because the list of sessions is one file. A second start hands its folder and its --open to
+// One running copy for each user, because the list of sessions is one file. A second start hands what it asks for to
 // the copy that runs, which comes to the front.
 
 using System.Diagnostics;
@@ -10,8 +10,9 @@ using System.Text.Json;
 
 namespace Compitum;
 
-/// <summary>What a start of the program asks for: the folder it was started from, and the tool to open at once.</summary>
-internal sealed record StartRequest(string Folder, string? Open);
+/// <summary>What a start of the program asks for: the folder it was started from, the tool to open at once, and the Claude Code
+/// session of that folder to continue.</summary>
+internal sealed record StartRequest(string Folder, string? Open, string? Continue = null);
 
 internal sealed class OneCopy : IDisposable
 {

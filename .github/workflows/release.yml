@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Erlbon/Spoke-Quadrum
-          ref: 2ca1f1a3de26d5b5a93f3533f77f776d5715c68f # v0.1.7
+          ref: c43efcc72823bfa961bd445b8825454233c3fc81 # v0.1.7 and the terminal fixes after it
           path: Spoke-Quadrum
           persist-credentials: false
 
@@ -67,6 +67,12 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: ./tests/Start-Packed.ps1 -Zip "release/Spoke-Compitum-$env:VERSION-win-x64.zip" -Version $env:VERSION -Exe Compitum.exe -Arguments '--open', 'PowerShell' -Pictures "$env:RUNNER_TEMP/windows"
+
+      - name: Continue, close and the quota, with a stand-in for Claude Code
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./tests/Check-Sessions.ps1 -Zip "release/Spoke-Compitum-$env:VERSION-win-x64.zip" -Pictures "$env:RUNNER_TEMP/windows"
 
       - name: Keep the picture of the window
         if: always()

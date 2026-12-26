@@ -66,6 +66,7 @@ You can also type directly in the conversation. There, **Ctrl+Shift+C** copies a
 | Option | What it does |
 |---|---|
 | `--open "Claude Code"` | Starts this tool at once. Use a name from the table above. |
+| `--continue "session id"` | Continues a Claude Code session that ran in this folder. |
 | `--dark` | Starts with the dark look. If Compitum is already open, its look does not change. |
 
 ## What the marks mean
@@ -87,6 +88,7 @@ away. The tool's own settings decide when it asks you first.
 
 - **Claude Code** gets the session, the model, the effort and your messages. A new session starts with the model Opus.
 - Compitum also asks Claude Code for the context and the quota. For this, it replaces your own status line in these sessions.
+  If you have Spoke-Struo, Compitum passes the quota on to it.
 - **The other tools** get only the folder and your messages.
 
 Compitum has no account and does not use the internet itself. The AI tools do: they send your messages, and the files that
@@ -94,8 +96,8 @@ they read, to their makers. Their makers' terms and prices apply.
 
 ## Close, continue and take over
 
-Closing Compitum stops every session at once, also one that is working. Claude Code sessions stay in the list. The other
-sessions do not.
+Closing Compitum stops every session. It asks you first if a session works or needs you, or if you have used a tool that cannot
+be continued later. Claude Code sessions stay in the list. The other sessions do not.
 
 When a Claude Code session is 80 percent full, Compitum shows it in the list. Press **Roll over** to move the work to a new
 session. This uses some of your quota. Read more in [Sessions](docs/SESSIONS.md).

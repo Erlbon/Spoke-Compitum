@@ -3,9 +3,11 @@
 // (its context size and the account's 5-hour and weekly quota), and the settings file that asks for that feed.
 
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Compitum;
 
@@ -82,7 +84,52 @@ internal static class Dispatch
         string id = doc.RootElement.GetProperty("session_id").GetString()!;
         Directory.CreateDirectory(StatusFolder);
         File.WriteAllText(Path.Combine(StatusFolder, id + ".json"), json);
+        // The quota file is a favour to another program: whatever goes wrong there, the status line must not fail.
+        try { TellStruo(doc.RootElement, DateTimeOffset.Now); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException or ArgumentException) { }
         return 0;
+    }
+
+    /// <summary>Compitum's status line stands in for the user's own, which can be the one that tells Spoke-Struo and Roda the quota.
+    /// So this writes the same file, in the form of Spoke-Struo's claude-statusline.ps1. A figure that is missing stays unknown.
+    /// It does nothing when Spoke-Struo has no folder on this PC.</summary>
+    private static void TellStruo(JsonElement status, DateTimeOffset now)
+    {
+        string? home = Environment.GetEnvironmentVariable("STRUO_HOME");
+        if (string.IsNullOrWhiteSpace(home)) home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".spoke-struo");
+        if (!Directory.Exists(home) || !status.TryGetProperty("rate_limits", out JsonElement limits) || limits.ValueKind != JsonValueKind.Object) return;
+        QuotaWindow? five = Window(limits, "five_hour"), seven = Window(limits, "seven_day");
+        if (five is null && seven is null) return;
+
+        string file = Path.Combine(home, "quota", "claude-code-cli.json");
+        JsonObject? old = null;
+        try { old = JsonNode.Parse(File.ReadAllText(file)) as JsonObject; }
+        catch (Exception e) when (e is IOException or JsonException) { }   // not there yet, or damaged: written anew
+
+        const string Form = "yyyy-MM-ddTHH:mm:sszzz";
+        static JsonObject? Part(QuotaWindow? w) => w is null ? null : new JsonObject
+        {
+            ["usedPercent"] = w.UsedPercent, ["resetsAt"] = w.ResetsAt.ToLocalTime().ToString(Form, CultureInfo.InvariantCulture),
+        };
+        var quota = new JsonObject
+        {
+            ["schema"] = 1,
+            ["source"] = "claude-code-cli",
+            ["label"] = old?["label"]?.DeepClone() ?? "Claude Code CLI",
+            ["plan"] = old?["plan"]?.DeepClone(),   // Spoke-Struo's own status line looks the plan up
+            ["writtenAt"] = now.ToString(Form, CultureInfo.InvariantCulture),
+            ["fiveHour"] = Part(five),
+            ["sevenDay"] = Part(seven),
+            ["planCheckedAt"] = old?["planCheckedAt"]?.DeepClone(),
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        string next = $"{file}.{Environment.ProcessId}.tmp";   // several sessions can write at the same moment
+        try
+        {
+            File.WriteAllText(next, quota.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(next, file, overwrite: true);
+        }
+        finally { File.Delete(next); }
     }
 
     /// <summary>The settings file passed to Claude Code with --settings: only the status line, so the user's own settings stay as they are.</summary>
@@ -119,7 +166,9 @@ internal static class Dispatch
     }
 
     private static QuotaWindow? Window(JsonElement limits, string name) =>
-        limits.TryGetProperty(name, out JsonElement w) && w.TryGetProperty("used_percentage", out JsonElement p) && w.TryGetProperty("resets_at", out JsonElement t)
+        limits.ValueKind == JsonValueKind.Object && limits.TryGetProperty(name, out JsonElement w) && w.ValueKind == JsonValueKind.Object
+        && w.TryGetProperty("used_percentage", out JsonElement p) && p.ValueKind == JsonValueKind.Number
+        && w.TryGetProperty("resets_at", out JsonElement t) && t.ValueKind == JsonValueKind.Number
             ? new QuotaWindow(p.GetDouble(), DateTimeOffset.FromUnixTimeSeconds(t.GetInt64()))
             : null;
 

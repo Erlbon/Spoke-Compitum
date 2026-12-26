@@ -12,8 +12,8 @@ public static class Program
     {
         if (args.Contains("--statusline")) return Dispatch.RunStatusLine();
 
-        int open = Array.IndexOf(args, "--open");
-        var start = new StartRequest(Environment.CurrentDirectory, open >= 0 && open + 1 < args.Length ? args[open + 1] : null);
+        // An id that is not one is left out: it becomes part of a command line and a file name.
+        var start = new StartRequest(Environment.CurrentDirectory, After(args, "--open"), Guid.TryParse(After(args, "--continue"), out Guid id) ? id.ToString() : null);
         OneCopy? copy;
         try { copy = OneCopy.ClaimOrHandOver(Dispatch.LockFile, "Compitum." + WindowsIdentity.GetCurrent().User, start, TimeSpan.FromSeconds(10)); }
         catch (TimeoutException)
@@ -28,9 +28,16 @@ public static class Program
         using (copy)
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-            var window = new MainWindow(args.Contains("--dark"), start.Open);
+            var window = new MainWindow(args.Contains("--dark"), start);
             _ = copy.Listen(request => window.Dispatcher.InvokeAsync(() => window.StartedAgain(request)).Task);
+            app.SessionEnding += (_, _) => window.AskBeforeClosing = false;   // Windows shuts down: a question would only hold it up
             return app.Run(window);
         }
+    }
+
+    private static string? After(string[] args, string option)
+    {
+        int i = Array.IndexOf(args, option);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
     }
 }

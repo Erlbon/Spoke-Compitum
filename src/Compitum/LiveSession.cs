@@ -51,6 +51,11 @@ internal sealed class LiveSession : IDisposable
     public WpfTerminalControl? View { get; private set; }
     public bool Running => Engine is { HasExited: false };
 
+    /// <summary>True when closing now stops work, or a used session that cannot be picked up again.</summary>
+    public bool LosesWork => Rolling || (Running && (Client.Resumes ? State is MarkState.Working or MarkState.Needs : _sent || View?.HadInput == true));
+
+    private bool _sent;
+
     public event Action? Changed;
 
     public SessionRecord ToRecord() => new()
@@ -104,6 +109,7 @@ internal sealed class LiveSession : IDisposable
     {
         if (Engine is null) return;
         if (State == MarkState.Needs) State = MarkState.Working;
+        _sent = true;
         Engine.SendPaste(text);
         Engine.SendText("\r");
     }

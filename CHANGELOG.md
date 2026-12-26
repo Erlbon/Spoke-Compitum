@@ -1,3 +1,10 @@
+New in 0.1.1:
+
+- **A question before it closes:** Compitum asks first when a session works or needs you, or when you have used a tool that cannot be continued later. Before, it stopped everything at once.
+- **Quota in Struo and Roda:** a Claude Code session in Compitum now also passes the quota on to Spoke-Struo, if you have it. Before, its reading could stay unknown.
+- **Continue a session:** `--continue "session id"` opens a Claude Code session that ran in this folder, such as a background job of Spoke-Struo.
+- **Terminal:** a touchpad scrolls smoothly, Chinese, Japanese and emoji characters get their full background, and AltGr types characters such as @ and {.
+
 New in 0.1.0:
 
 - **One window for the AI tools:** a list of sessions, the conversation, and a side pane. A session is a real command-line program, Claude Code or any other you have installed, running in a terminal drawn in Roda's look.
