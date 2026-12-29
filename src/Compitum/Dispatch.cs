@@ -34,6 +34,19 @@ internal static class Dispatch
     private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Compitum");
     private static readonly string SessionsFile = Path.Combine(Folder, "sessions.json");
     public static readonly string LockFile = Path.Combine(Folder, "compitum.lock");
+    private static readonly string FoldersFile = Path.Combine(Folder, "folders.txt");
+    public const int FolderCount = 6;
+
+    /// <summary>The folders that sessions were started in, the latest first. The session list cannot say: it keeps only the
+    /// sessions that can be continued.</summary>
+    public static IEnumerable<string> Folders() =>
+        File.Exists(FoldersFile) ? File.ReadAllLines(FoldersFile).Where(Directory.Exists) : [];
+
+    public static void UsedFolder(string folder)
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllLines(FoldersFile, Folders().Where(f => !f.Equals(folder, StringComparison.OrdinalIgnoreCase)).Prepend(folder).Take(FolderCount).ToArray());
+    }
     private static readonly string StatusFolder = Path.Combine(Folder, "status");
     public static readonly string HandoverFolder = Path.Combine(Folder, "handover");
     public static readonly string SettingsFile = Path.Combine(Folder, "claude-settings.json");

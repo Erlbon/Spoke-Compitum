@@ -26,7 +26,7 @@ internal sealed class MainWindow : Window
     private readonly Dictionary<LiveSession, (MarkView Mark, TextBlock Title)> _rows = [];
     private readonly List<MarkView> _marks = [];
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private string _folder = Environment.CurrentDirectory;
+    private string _folder;
     private bool _closed;
 
     /// <summary>False when Windows shuts down.</summary>
@@ -49,6 +49,7 @@ internal sealed class MainWindow : Window
     public MainWindow(bool dark, StartRequest start)
     {
         _look = dark ? Look.Dark : Look.Light;
+        _folder = StartFolder(start.Folder);
         Title = "Compitum";
         Width = 1480;
         Height = 900;
@@ -125,7 +126,7 @@ internal sealed class MainWindow : Window
     public bool StartedAgain(StartRequest request)
     {
         if (_closed) return false;
-        _folder = request.Folder;
+        _folder = StartFolder(request.Folder);
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
         Dispatcher.BeginInvoke(() =>
@@ -215,7 +216,7 @@ internal sealed class MainWindow : Window
         var add = new CutButton(_look, "New session", primary: true);
         add.HorizontalAlignment = HorizontalAlignment.Stretch;
         add.Margin = new Thickness(0, 0, 0, 12);
-        add.Click += () => Pick(add, _clients.Select(c => (c.Name, (Action)(() => StartSession(c, c.Models.FirstOrDefault() ?? string.Empty)))));
+        add.Click += () => PickNewSession(add);
         DockPanel.SetDock(add, Dock.Top);
         dock.Children.Add(add);
 
@@ -479,12 +480,14 @@ internal sealed class MainWindow : Window
         {
             Text = _promptText, BorderThickness = new Thickness(0), Background = Brushes.Transparent, FontSize = 14,
             Foreground = _look.Brush(_look.Text), CaretBrush = _look.Brush(_look.Text), VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(10, 0, 10, 0), IsEnabled = _current?.Running == true,
+            Margin = new Thickness(10, 6, 10, 6), IsEnabled = _current?.Running == true,
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxLines = 8, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         _prompt.TextChanged += (_, _) => _promptText = _prompt.Text;
-        _prompt.KeyDown += (_, e) => { if (e.Key == Key.Enter) { SendPrompt(); e.Handled = true; } };
-        var field = new SetIn(_look) { Height = 38, Child = _prompt };
-        var send = new CutButton(_look, "Send", primary: true) { Margin = new Thickness(8, 0, 0, 0) };
+        // Preview: the box would take Enter as a new line before KeyDown. Shift+Enter is left to the box.
+        _prompt.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && Keyboard.Modifiers != ModifierKeys.Shift) { SendPrompt(); e.Handled = true; } };
+        var field = new SetIn(_look) { MinHeight = 38, Child = _prompt };
+        var send = new CutButton(_look, "Send", primary: true) { Margin = new Thickness(8, 0, 0, 0), Height = 38, VerticalAlignment = VerticalAlignment.Bottom };
         send.Click += SendPrompt;
         Grid.SetColumn(field, 0);
         Grid.SetColumn(send, 1);
@@ -550,6 +553,7 @@ internal sealed class MainWindow : Window
             Model = model,
         };
         Add(session);
+        Dispatch.UsedFolder(session.Folder);
         session.Start(_look, resume: false);
         _current = session;
         Save();
@@ -616,19 +620,78 @@ internal sealed class MainWindow : Window
     private void Pick(UIElement anchor, IEnumerable<(string Label, Action Do)> items)
     {
         var stack = new StackPanel { Margin = new Thickness(6) };
-        var popup = new Popup { PlacementTarget = anchor, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true };
-        foreach ((string label, Action act) in items)
-        {
-            TextBlock text = T(label, 14, _look.Text);
-            text.Margin = new Thickness(10, 5, 10, 5);
-            var row = new CutPanel { Cut = 3, Cursor = Cursors.Hand, Fill = Brushes.Transparent, Child = text };
-            row.MouseEnter += (_, _) => row.Fill = _look.Gradient(_look.ButtonTop, _look.ButtonBottom);
-            row.MouseLeave += (_, _) => row.Fill = Brushes.Transparent;
-            row.MouseLeftButtonUp += (_, _) => { popup.IsOpen = false; act(); };
-            stack.Children.Add(row);
-        }
-        popup.Child = new CutPanel { Cut = 5, MinWidth = 170, Fill = _look.Brush(_look.Card), Stroke = _look.Brush(_look.Edge), Child = stack };
+        Popup popup = Menu(anchor, stack);
+        foreach ((string label, Action act) in items) stack.Children.Add(MenuRow(label, () => { popup.IsOpen = false; act(); }));
         popup.IsOpen = true;
+    }
+
+    private Popup Menu(UIElement anchor, UIElement content) => new()
+    {
+        PlacementTarget = anchor, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true,
+        Child = new CutPanel { Cut = 5, MinWidth = 170, Fill = _look.Brush(_look.Card), Stroke = _look.Brush(_look.Edge), Child = content },
+    };
+
+    private CutPanel MenuRow(string label, Action act, bool picked = false)
+    {
+        TextBlock text = T(label, 14, _look.Text);
+        text.Margin = new Thickness(10, 5, 10, 5);
+        Brush rest = picked ? _look.Gradient(_look.ButtonTop, _look.ButtonBottom) : Brushes.Transparent;
+        var row = new CutPanel { Cut = 3, Cursor = Cursors.Hand, Fill = rest, Stroke = picked ? _look.Brush(_look.Accent) : null, Child = text };
+        row.MouseEnter += (_, _) => row.Fill = _look.Gradient(_look.ButtonTop, _look.ButtonBottom);
+        row.MouseLeave += (_, _) => row.Fill = rest;
+        row.MouseLeftButtonUp += (_, _) => act();
+        return row;
+    }
+
+    // New session (4430A): the folder and the tool in one panel. The folder used last is picked already.
+    private void PickNewSession(UIElement anchor)
+    {
+        var stack = new StackPanel { Margin = new Thickness(10), Width = anchor.RenderSize.Width - 20 };
+        Popup popup = Menu(anchor, stack);
+        Fill();
+        popup.IsOpen = true;
+
+        void Fill()
+        {
+            stack.Children.Clear();
+            stack.Children.Add(T("Folder", 11, _look.Subtext));
+            foreach (string folder in Dispatch.Folders().Prepend(_folder).Distinct(StringComparer.OrdinalIgnoreCase).Take(Dispatch.FolderCount))
+            {
+                string name = System.IO.Path.GetFileName(folder.TrimEnd('\\'));
+                CutPanel row = MenuRow(name.Length > 0 ? name : folder, () => { _folder = folder; Fill(); },
+                    folder.Equals(_folder, StringComparison.OrdinalIgnoreCase));
+                row.ToolTip = folder;
+                stack.Children.Add(row);
+            }
+            var other = new CutButton(_look, "Another folder...", fontSize: 13) { Margin = new Thickness(0, 6, 0, 10) };
+            other.Click += () =>
+            {
+                popup.IsOpen = false;
+                var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "The folder that the session works in", InitialDirectory = _folder };
+                if (dialog.ShowDialog(this) == true) _folder = dialog.FolderName;
+                Fill();
+                popup.IsOpen = true;
+            };
+            stack.Children.Add(other);
+            stack.Children.Add(T("Start", 11, _look.Subtext));
+            foreach (Client client in _clients)
+            {
+                var start = new CutButton(_look, client.Name, fontSize: 13) { Margin = new Thickness(0, 4, 0, 0) };
+                start.Click += () => { popup.IsOpen = false; StartSession(client, client.Models.FirstOrDefault() ?? string.Empty); };
+                stack.Children.Add(start);
+            }
+        }
+    }
+
+    // The folder that Compitum was started in, when somebody chose it. A double-click or a button starts it in its own folder
+    // or the user's, which says nothing: then the folder used last.
+    private static string StartFolder(string startedIn)
+    {
+        string user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string[] none = [AppContext.BaseDirectory.TrimEnd('\\'), user, Environment.GetFolderPath(Environment.SpecialFolder.System)];
+        return none.Contains(startedIn.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase)
+            ? Dispatch.Folders().FirstOrDefault() ?? user
+            : startedIn;
     }
 
     // ---- the clock ----
