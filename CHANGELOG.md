@@ -1,4 +1,4 @@
-Not released yet:
+New in 0.1.2:
 
 - **Choose the folder:** New session shows the folders that you used and the tools in one panel.
 - **Longer messages:** the message box grows to eight lines. Shift+Enter makes a new line, and a paste keeps every line.
