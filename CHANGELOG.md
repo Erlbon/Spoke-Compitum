@@ -6,7 +6,7 @@ New in the next version:
 - **Pasting:** Compitum asks first when a tool would run each pasted line at once.
 - **Typing:** the message box keeps the keyboard when a roll-over of another session ends.
 - **Needs you:** Claude Code now tells Compitum when it asks something, so the diamond shows and Compitum asks before it closes.
-- **No crash:** a session whose folder is gone, a list that another program uses, or an unexpected reading no longer closes Compitum and its sessions.
+- **No crash:** a session whose folder is gone, a list of sessions or folders that another program uses, or an unexpected reading no longer closes Compitum and its sessions.
 - **Claude Code from the Claude desktop app:** Compitum takes the newest copy that the app has checked.
 - **Less on disk:** Compitum keeps only the figures and the last event of a session, not everything that Claude Code sends.
 

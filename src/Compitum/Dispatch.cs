@@ -47,14 +47,27 @@ internal static class Dispatch
     public const int FolderCount = 6;
 
     /// <summary>The folders that sessions were started in, the latest first. The session list cannot say: it keeps only the
-    /// sessions that can be continued.</summary>
-    public static IEnumerable<string> Folders() =>
+    /// sessions that can be continued. Empty when another program blocks the file: it only saves the user a few clicks.</summary>
+    public static IEnumerable<string> Folders()
+    {
+        IEnumerable<string> folders = [];
+        try { Persist(() => folders = ReadFolders()); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return folders;
+    }
+
+    private static IEnumerable<string> ReadFolders() =>
         File.Exists(FoldersFile) ? File.ReadAllLines(FoldersFile).Where(Directory.Exists) : [];
 
     public static void UsedFolder(string folder)
     {
-        Directory.CreateDirectory(Folder);
-        File.WriteAllLines(FoldersFile, Folders().Where(f => !f.Equals(folder, StringComparison.OrdinalIgnoreCase)).Prepend(folder).Take(FolderCount).ToArray());
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            // Not Folders(): a list that cannot be read must stay, not be replaced by this one folder.
+            Persist(() => File.WriteAllLines(FoldersFile, ReadFolders().Where(f => !f.Equals(folder, StringComparison.OrdinalIgnoreCase)).Prepend(folder).Take(FolderCount).ToArray()));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
     private static readonly string StatusFolder = Path.Combine(Folder, "status");
     public static readonly string HandoverFolder = Path.Combine(Folder, "handover");

@@ -148,12 +148,15 @@ try {
 finally { if (-not $p.HasExited) { $p.Kill() } }
 'A session whose folder is gone does not stop Compitum.'
 
+# Another program uses the list of folders: Compitum starts, and starts a session, without it.
+$used = [IO.File]::Open("$env:LOCALAPPDATA\Compitum\folders.txt", 'OpenOrCreate', 'Read', 'None')
 $p = Start-Compitum $one '--open', 'PowerShell'
 try {
     Wait-Window $p
     Start-Sleep -Seconds 5
+    if ($p.HasExited) { throw 'Compitum stopped, because another program uses the list of folders' }
     $null = $p.CloseMainWindow()
     if (-not $p.WaitForExit(20000)) { throw 'Compitum asked, or did not close, with only an unused PowerShell and resting sessions' }
 }
-finally { if (-not $p.HasExited) { $p.Kill() } }
+finally { if (-not $p.HasExited) { $p.Kill() }; $used.Dispose() }
 'Compitum asks before it stops work, and only then.'
