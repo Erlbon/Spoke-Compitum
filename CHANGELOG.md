@@ -1,4 +1,4 @@
-New in the next version:
+New in 0.1.3:
 
 - **The right conversation:** after /clear or /resume in Claude Code, Continue and Roll over use the conversation that is open. Before, they used the old one.
 - **A careful roll-over:** the new session starts in plan mode, so it changes nothing before you say so. Closing Compitum also stops the hand-over note.
