@@ -18,8 +18,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Roda's typefaces: Jost, Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono (SIL Open Font License 1.1, the *-OFL.txt files beside them). -->
-    <None Include="Fonts\*.ttf;Fonts\*-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The terminal takes its font by name, and WPF finds a font named in code only as a file -->
+    <None Include="..\..\Roda-Look\Fonts\AtkinsonHyperlegibleMono-*.ttf" LinkBase="Fonts" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
