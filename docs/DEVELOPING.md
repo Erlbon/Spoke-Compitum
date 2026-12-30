@@ -11,7 +11,7 @@ Compitum builds against the terminal engine and the terminal control of
 
 ```powershell
 git clone https://github.com/Erlbon/Spoke-Quadrum.git
-git clone https://github.com/Erlbon/Spoke-Compitum.git
+git clone --recurse-submodules https://github.com/Erlbon/Spoke-Compitum.git
 cd Spoke-Compitum
 dotnet build src/Compitum/Compitum.csproj
 ```

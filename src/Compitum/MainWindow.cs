@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Roda.Common;
 
 namespace Compitum;
 
@@ -215,9 +216,9 @@ internal sealed class MainWindow : Window
         TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
-    private CutPanel Pane(UIElement child, double cut = 8) => new()
+    private DecoBorder Pane(UIElement child) => new()
     {
-        Cut = cut, Fill = _look.Brush(_look.Card), Stroke = _look.Brush(_look.Edge), Child = child,
+        CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Background = _look.Brush(_look.Card), BorderBrush = _look.Brush(_look.Edge), Child = child,
     };
 
     // ---- the list: a tree ----
@@ -327,11 +328,11 @@ internal sealed class MainWindow : Window
         grid.Children.Add(text);
 
         _rows[s] = (mark, title);
-        var row = new CutPanel
+        var row = new DecoBorder
         {
-            Cut = 4, Cursor = Cursors.Hand, Margin = new Thickness(depth * 18, 0, 0, 4), Child = grid,
-            Fill = selected ? _look.Gradient(_look.ButtonTop, _look.ButtonBottom) : Brushes.Transparent,
-            Stroke = selected ? _look.Brush(_look.Accent) : null,
+            CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Cursor = Cursors.Hand, Margin = new Thickness(depth * 18, 0, 0, 4), Child = grid,
+            Background = selected ? _look.Gradient(_look.ButtonTop, _look.ButtonBottom) : Brushes.Transparent,
+            BorderBrush = selected ? _look.Brush(_look.Accent) : null,
         };
         row.MouseLeftButtonUp += (_, _) => Open(s);
 
@@ -488,7 +489,7 @@ internal sealed class MainWindow : Window
             Grid.SetColumn(buttons, 3);
             strip.Children.Add(buttons);
         }
-        CutPanel stripPane = Pane(strip);
+        DecoBorder stripPane = Pane(strip);
         Grid.SetRow(stripPane, 0);
         grid.Children.Add(stripPane);
 
@@ -538,7 +539,7 @@ internal sealed class MainWindow : Window
         Grid.SetColumn(send, 1);
         box.Children.Add(field);
         box.Children.Add(send);
-        CutPanel boxPane = Pane(box);
+        DecoBorder boxPane = Pane(box);
         Grid.SetRow(boxPane, 2);
         grid.Children.Add(boxPane);
 
@@ -761,17 +762,17 @@ internal sealed class MainWindow : Window
     private Popup Menu(UIElement anchor, UIElement content) => new()
     {
         PlacementTarget = anchor, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true,
-        Child = new CutPanel { Cut = 5, MinWidth = 170, Fill = _look.Brush(_look.Card), Stroke = _look.Brush(_look.Edge), Child = content },
+        Child = new DecoBorder { CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), MinWidth = 170, Background = _look.Brush(_look.Card), BorderBrush = _look.Brush(_look.Edge), Child = content },
     };
 
-    private CutPanel MenuRow(string label, Action act, bool picked = false)
+    private DecoBorder MenuRow(string label, Action act, bool picked = false)
     {
         TextBlock text = T(label, 14, _look.Text);
         text.Margin = new Thickness(10, 5, 10, 5);
         Brush rest = picked ? _look.Gradient(_look.ButtonTop, _look.ButtonBottom) : Brushes.Transparent;
-        var row = new CutPanel { Cut = 3, Cursor = Cursors.Hand, Fill = rest, Stroke = picked ? _look.Brush(_look.Accent) : null, Child = text };
-        row.MouseEnter += (_, _) => row.Fill = _look.Gradient(_look.ButtonTop, _look.ButtonBottom);
-        row.MouseLeave += (_, _) => row.Fill = rest;
+        var row = new DecoBorder { CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1), Cursor = Cursors.Hand, Background = rest, BorderBrush = picked ? _look.Brush(_look.Accent) : null, Child = text };
+        row.MouseEnter += (_, _) => row.Background = _look.Gradient(_look.ButtonTop, _look.ButtonBottom);
+        row.MouseLeave += (_, _) => row.Background = rest;
         row.MouseLeftButtonUp += (_, _) => act();
         return row;
     }
@@ -791,7 +792,7 @@ internal sealed class MainWindow : Window
             foreach (string folder in Dispatch.Folders().Prepend(_folder).Distinct(StringComparer.OrdinalIgnoreCase).Take(Dispatch.FolderCount))
             {
                 string name = System.IO.Path.GetFileName(folder.TrimEnd('\\'));
-                CutPanel row = MenuRow(name.Length > 0 ? name : folder, () => { _folder = folder; Fill(); },
+                DecoBorder row = MenuRow(name.Length > 0 ? name : folder, () => { _folder = folder; Fill(); },
                     folder.Equals(_folder, StringComparison.OrdinalIgnoreCase));
                 row.ToolTip = folder;
                 stack.Children.Add(row);
