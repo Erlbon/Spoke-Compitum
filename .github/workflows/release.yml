@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Erlbon/Spoke-Quadrum
-          ref: 6276ce172c7e29b69c55d58b161572b7befcb44d # v0.1.7 and the terminal changes after it
+          ref: 94a721231c0027cb8450dc88bfba7492118630e5 # recolours a terminal when the theme changes
           path: Spoke-Quadrum
           persist-credentials: false
 

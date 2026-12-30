@@ -54,8 +54,9 @@ internal sealed class MainWindow : Window
         _look = dark ? Look.Dark : Look.Light;
         _folder = StartFolder(start.Folder);
         Title = "Compitum";
-        Width = 1480;
-        Height = 900;
+        Width = Math.Min(1480, SystemParameters.WorkArea.Width);
+        Height = Math.Min(900, SystemParameters.WorkArea.Height);
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
         MinWidth = 1000;
         MinHeight = 600;
         UseLayoutRounding = true;
@@ -101,7 +102,7 @@ internal sealed class MainWindow : Window
     private void Continue(StartRequest start)
     {
         if (_sessions.FirstOrDefault(s => s.ToolId == start.Continue) is { } known) { Open(known); return; }
-        Client? client = _clients.FirstOrDefault(c => c.Resumes);
+        Client? client = _clients.FirstOrDefault(c => c.Reports);
         if (client is null)
         {
             MessageBox.Show(this, "Compitum cannot find Claude Code on this PC, so it cannot continue the session.", "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -163,7 +164,7 @@ internal sealed class MainWindow : Window
     private bool Save()
     {
         _unsaved = false;
-        try { Dispatch.Save(_orphans.Concat(_sessions.Where(s => s.Client.Resumes).Select(s => s.ToRecord()))); return true; }
+        try { Dispatch.Save(_orphans.Concat(_sessions.Where(s => s.Saved).Select(s => s.ToRecord()))); return true; }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { _unsaved = true; return false; }
     }
 
@@ -350,7 +351,7 @@ internal sealed class MainWindow : Window
     private void Open(LiveSession s)
     {
         _current = s;
-        if (!s.Running && !s.Rolling && s.Client.Resumes && !s.RolledOver)
+        if (!s.Running && !s.Rolling && s.Saved && !s.RolledOver)
         {
             TryStart(s, resume: true);
         }
@@ -378,7 +379,8 @@ internal sealed class MainWindow : Window
     // The list says it too, because a session that fills up is often not the one on the screen.
     private static string ListTitle(LiveSession s) => AlmostFull(s) ? $"{Math.Round(s.ContextPercent!.Value)}% full · {RowTitle(s)}" : RowTitle(s);
 
-    private static string Label(string model) => model.Length == 0 ? model : char.ToUpperInvariant(model[0]) + model[1..];
+    // Claude Code's short names are capitalised; Antigravity's ids are shown as it lists them.
+    private static string Label(string model) => model.Length == 0 || model.Contains('-') ? model : char.ToUpperInvariant(model[0]) + model[1..];
 
     // ---- quotas ----
 
@@ -464,10 +466,10 @@ internal sealed class MainWindow : Window
             var client = new CutButton(_look, cur.Client.Name + "  \u25BE", fontSize: 13);
             client.Click += () => Pick(client, _clients.Select(c => (c.Name, (Action)(() => StartSession(c, c.Models.FirstOrDefault() ?? string.Empty, cur.Folder, cur)))));
             buttons.Children.Add(client);
-            if (cur.Client.Models.Length > 0)
+            if (cur.Client.Resumes)
             {
-                var model = new CutButton(_look, Label(cur.Model) + "  \u25BE", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
-                model.Click += () => Pick(model, cur.Client.Models.Select(m => (Label(m), (Action)(() => SwitchModel(cur, m)))));
+                var model = new CutButton(_look, (cur.Model.Length == 0 ? "Model" : Label(cur.Model)) + "  \u25BE", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
+                model.Click += () => _ = PickModel(model, cur);
                 buttons.Children.Add(model);
             }
             if (cur.Client.Efforts.Length > 0)
@@ -476,7 +478,7 @@ internal sealed class MainWindow : Window
                 effort.Click += () => Pick(effort, cur.Client.Efforts.Select(e => (Label(e), (Action)(() => SwitchEffort(cur, e)))));
                 buttons.Children.Add(effort);
             }
-            if (cur.Client.Resumes && cur.Running && !cur.Rolling)
+            if (cur.Client.Reports && cur.Running && !cur.Rolling)
             {
                 var roll = new CutButton(_look, "Roll over", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
                 roll.ToolTip = "Stops this session and starts a new one with a hand-over note from it. Writing the note uses some of your quota.\nThis session stays in the list, folded under the new one.";
@@ -544,7 +546,7 @@ internal sealed class MainWindow : Window
     }
 
     private static string ContextText(LiveSession? s) =>
-        s?.ContextPercent is { } c ? $"Context {Math.Round(c)}%" + (AlmostFull(s) ? " · almost full, roll over soon" : string.Empty) : s is { Running: true, Client.Resumes: true } ? "Context: waiting for a reading" : string.Empty;
+        s?.ContextPercent is { } c ? $"Context {Math.Round(c)}%" + (AlmostFull(s) ? " · almost full, roll over soon" : string.Empty) : s is { Running: true, Client.Reports: true } ? "Context: waiting for a reading" : string.Empty;
 
     private UIElement BuildSidePane()
     {
@@ -690,8 +692,33 @@ internal sealed class MainWindow : Window
         return true;
     }
 
+    private async Task PickModel(UIElement anchor, LiveSession s)
+    {
+        string[] models = s.Client.Reports ? s.Client.Models : await Dispatch.ListModels(s.Client.Executable);
+        if (models.Length == 0)
+        {
+            MessageBox.Show(this, $"{s.Client.Name} gave no list of models. Check that you are signed in to it.", "Compitum", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        Pick(anchor, models.Select(m => (Label(m), (Action)(() => SwitchModel(s, m)))));
+    }
+
+    // Antigravity takes its model when it starts, so the tool starts again, in the same conversation when there is one.
+    private void Restart(LiveSession s, string model)
+    {
+        s.ReadFeed();
+        if (s.Running && (s.State is MarkState.Working or MarkState.Needs || s.HalfTyped)
+            && !Sure($"Compitum stops {s.Client.Name} and starts it again with {model}. What it is doing or asking now is lost.")) return;
+        s.Model = model;
+        s.Rest();
+        TryStart(s, resume: s.Saved);
+        Save();
+        Build();
+    }
+
     private void SwitchModel(LiveSession s, string model)
     {
+        if (!s.Client.Reports) { Restart(s, model); return; }
         if (!MayCommand(s, "/model " + model)) return;
         s.Model = model;
         s.Send("/model " + model);
@@ -711,7 +738,12 @@ internal sealed class MainWindow : Window
     private void SendPrompt()
     {
         // Another session can be opened while the question is on the screen: the text still goes to this one.
-        if (_current is not { Running: true } s || string.IsNullOrWhiteSpace(_promptText) || !MayPaste(s, _promptText)) return;
+        if (_current is not { Running: true } s || string.IsNullOrWhiteSpace(_promptText)) return;
+        s.ReadFeed();   // it may have started to ask since the last look
+        string? asks = s.State == MarkState.Needs ? $"{s.Client.Name} may be asking you something."
+            : s.Client.Reports && !s.Reported ? $"{s.Client.Name} is still starting, or it asks if it may trust the folder." : null;
+        if (asks is not null && !Sure($"{asks} Your text, with Enter, can answer it.")) return;
+        if (!MayPaste(s, _promptText)) return;
         s.Send(_promptText);
         _promptText = string.Empty;
         if (_prompt is not null) _prompt.Text = string.Empty;
@@ -721,7 +753,7 @@ internal sealed class MainWindow : Window
     private void Pick(UIElement anchor, IEnumerable<(string Label, Action Do)> items)
     {
         var stack = new StackPanel { Margin = new Thickness(6) };
-        Popup popup = Menu(anchor, stack);
+        Popup popup = Menu(anchor, new ScrollViewer { MaxHeight = 560, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = stack });
         foreach ((string label, Action act) in items) stack.Children.Add(MenuRow(label, () => { popup.IsOpen = false; act(); }));
         popup.IsOpen = true;
     }

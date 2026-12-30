@@ -1,3 +1,10 @@
+Not released yet:
+
+- **Antigravity:** its sessions stay in the list and continue the same conversation, and **Model** lists its models. The effort is part of each model's name.
+- **Send waits:** when a tool may be asking you something, **Send** asks first.
+- **Dark and Light:** an open terminal changes all its text.
+- **Smaller screens:** the window fits the screen.
+
 New in 0.1.3:
 
 - **The right conversation:** after /clear or /resume in Claude Code, Continue and Roll over use the conversation that is open. Before, they used the old one.

@@ -53,12 +53,15 @@ $source = @'
 using System; using System.IO; using System.Threading;
 static class Fake { static void Main(string[] a) {
     File.AppendAllText(Path.Combine(Environment.GetEnvironmentVariable("FAKE_CLAUDE"), "starts.txt"), Environment.CurrentDirectory + "|" + string.Join(" ", a) + "\n");
+    int log = Array.IndexOf(a, "--log-file");   // as Antigravity: its log names the conversation
+    if (log >= 0) File.WriteAllText(a[log + 1], "Forwarding user message to conversation 11111111-2222-3333-4444-555555555555 (items=1)\n");
     while (true) { Console.Write("."); Thread.Sleep(300); } } }
 '@
 Set-Content "$dir\fake.cs" $source
 $null = New-Item -ItemType Directory "$dir\bin"
 & powershell.exe -NoProfile -Command "Add-Type -Path '$dir\fake.cs' -OutputAssembly '$dir\bin\claude.exe' -OutputType ConsoleApplication"
 if (-not (Test-Path "$dir\bin\claude.exe")) { throw 'The stand-in was not made' }
+Copy-Item "$dir\bin\claude.exe" "$dir\bin\agy.exe"
 $env:FAKE_CLAUDE = $dir
 $env:PATH = "$dir\bin;$env:PATH"
 
@@ -147,6 +150,17 @@ try {
 }
 finally { if (-not $p.HasExited) { $p.Kill() } }
 'A session whose folder is gone does not stop Compitum.'
+
+# Antigravity: the conversation that its log names is kept, so that the session can be continued.
+$p = Start-Compitum $one '--open', 'Antigravity'
+try {
+    Wait-Window $p
+    Start-Sleep -Seconds 6
+    $kept = @(Get-Content "$env:LOCALAPPDATA\Compitum\sessions.json" -Raw | ConvertFrom-Json | Where-Object Client -eq 'Antigravity')
+    if ($kept.ToolId -ne '11111111-2222-3333-4444-555555555555') { throw "The Antigravity session was not kept: $($kept.ToolId)" }
+}
+finally { if (-not $p.HasExited) { $p.Kill() } }
+'An Antigravity conversation is read from its log and kept.'
 
 # Another program uses the list of folders: Compitum starts, and starts a session, without it.
 $used = [IO.File]::Open("$env:LOCALAPPDATA\Compitum\folders.txt", 'OpenOrCreate', 'Read', 'None')
