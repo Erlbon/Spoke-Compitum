@@ -1,3 +1,15 @@
+New in the next version:
+
+- **The right conversation:** after /clear or /resume in Claude Code, Continue and Roll over use the conversation that is open. Before, they used the old one.
+- **A careful roll-over:** the new session starts in plan mode, so it changes nothing before you say so. Closing Compitum also stops the hand-over note.
+- **Model and Effort:** Compitum asks first when its command could answer a question or send text that you have typed.
+- **Pasting:** Compitum asks first when a tool would run each pasted line at once.
+- **Typing:** the message box keeps the keyboard when a roll-over of another session ends.
+- **Needs you:** Claude Code now tells Compitum when it asks something, so the diamond shows and Compitum asks before it closes.
+- **No crash:** a session whose folder is gone, a list that another program uses, or an unexpected reading no longer closes Compitum and its sessions.
+- **Claude Code from the Claude desktop app:** Compitum takes the newest copy that the app has checked.
+- **Less on disk:** Compitum keeps only the figures and the last event of a session, not everything that Claude Code sends.
+
 New in 0.1.2:
 
 - **Choose the folder:** New session shows the folders that you used and the tools in one panel.

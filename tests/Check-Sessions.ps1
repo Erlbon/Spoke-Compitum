@@ -1,5 +1,5 @@
-# Checks the packed program with a stand-in for Claude Code: the quota that it passes on to Spoke-Struo, --continue, and the
-# question before it closes. For the build computers of GitHub, not for your own PC: it uses the real list of sessions.
+# Checks the packed program with a stand-in for Claude Code: the quota that it passes on to Spoke-Struo, --continue, a conversation
+# that changes, a folder that is gone, and the question before it closes. For the build computers of GitHub, not for your own PC: it uses the real list of sessions.
 param([Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$Pictures)
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'This test changes your list of sessions. It runs only on GitHub.' }
@@ -17,8 +17,8 @@ $struo = "$dir\struo"
 $env:STRUO_HOME = $struo
 
 # --- 1. the quota ---
-function Send-Status([string]$json) {
-    $s = [Diagnostics.ProcessStartInfo]::new($exe, '--statusline')
+function Send-Status([string]$json, [string]$as = '--statusline') {
+    $s = [Diagnostics.ProcessStartInfo]::new($exe, $as)
     $s.UseShellExecute = $false; $s.RedirectStandardInput = $true
     $p = [Diagnostics.Process]::Start($s)
     $p.StandardInput.Write($json); $p.StandardInput.Close()
@@ -41,6 +41,12 @@ Send-Status '{"session_id":"test"}'
 if ((Get-Content $file -Raw) -ne $raw) { throw 'A status without a quota changed the quota file' }
 if (@(Get-ChildItem "$struo\quota").Count -ne 1) { throw 'A temporary file was left behind' }
 'The quota reaches Spoke-Struo, and an unknown figure stays unknown.'
+
+$key = [guid]::NewGuid().ToString()
+Send-Status '{"session_id":"test","transcript_path":"private","context_window":null,"rate_limits":{"five_hour":{"used_percentage":1,"resets_at":1.5}}}' "--statusline $key"
+$kept = Get-Content "$env:LOCALAPPDATA\Compitum\status\$key.json" -Raw
+if ($kept -match 'private' -or $kept -notmatch '"UsedPercent":1') { throw "The status file is wrong: $kept" }
+'Only the figures are kept.'
 
 # --- a stand-in for Claude Code: it notes how it was started, and then writes all the time ---
 $source = @'
@@ -109,6 +115,18 @@ try {
     Wait-Start $two $b   # still only once
     'Sessions are continued by their id, in their own folder, and only once.'
 
+    # /clear gives a new conversation. Compitum follows it from the first message on.
+    $c = [guid]::NewGuid().ToString()
+    $list = "$env:LOCALAPPDATA\Compitum\sessions.json"
+    $key = (Get-Content $list -Raw | ConvertFrom-Json | Where-Object ToolId -eq $b).Id
+    Send-Status ('{"session_id":"' + $c + '","hook_event_name":"SessionStart","source":"clear"}') "--hook $key"
+    Start-Sleep -Seconds 6
+    if ((Get-Content $list -Raw | ConvertFrom-Json | Where-Object Id -eq $key).ToolId -ne $b) { throw 'It follows an empty conversation' }
+    Send-Status ('{"session_id":"' + $c + '","hook_event_name":"UserPromptSubmit"}') "--hook $key"
+    Start-Sleep -Seconds 6
+    if ((Get-Content $list -Raw | ConvertFrom-Json | Where-Object Id -eq $key).ToolId -ne $c) { throw 'It does not follow the new conversation' }
+    'After /clear, the session follows the new conversation.'
+
     # --- 3. the question ---
     Answer-Question $p 'cancel'
     if ($p.WaitForExit(3000)) { throw 'Compitum closed after Cancel' }
@@ -116,6 +134,19 @@ try {
     if (-not $p.WaitForExit(20000)) { throw 'Compitum did not close after OK' }
 }
 finally { if (-not $p.HasExited) { $p.Kill() } }
+
+Remove-Item $two -Recurse -Force
+$p = Start-Compitum $one '--continue', $c
+try {
+    Wait-Window $p
+    Start-Sleep -Seconds 5
+    if ($p.HasExited) { throw 'Compitum stopped, because the folder of a session is gone' }
+    if (Select-String -SimpleMatch "--resume $c" "$dir\starts.txt" -Quiet) { throw 'It started a session without its folder' }
+    $null = $p.CloseMainWindow()
+    if (-not $p.WaitForExit(20000)) { throw 'Compitum did not close after a session that could not start' }
+}
+finally { if (-not $p.HasExited) { $p.Kill() } }
+'A session whose folder is gone does not stop Compitum.'
 
 $p = Start-Compitum $one '--open', 'PowerShell'
 try {

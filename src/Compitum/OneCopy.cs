@@ -65,7 +65,8 @@ internal sealed class OneCopy : IDisposable
                 using var reader = new StreamReader(pipe, leaveOpen: true);
                 string? line = await reader.ReadLineAsync(limit.Token).ConfigureAwait(false);
                 if (line is null || JsonSerializer.Deserialize<StartRequest>(line) is not { } request) continue;
-                if (await take(request).ConfigureAwait(false)) await pipe.WriteAsync(new byte[] { 1 }, limit.Token).ConfigureAwait(false);
+                // Any program of this user can write here, so the id is checked on this side too.
+                if (await take(request with { Continue = Dispatch.SessionId(request.Continue) }).ConfigureAwait(false)) await pipe.WriteAsync(new byte[] { 1 }, limit.Token).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or OperationCanceledException)
             {
