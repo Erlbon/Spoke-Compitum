@@ -85,10 +85,10 @@ internal sealed class MainWindow : Window
         {
             _closed = true;
             _tick.Stop();
-            Save();
+            bool saved = Save();   // a tool that ends below sets _unsaved again
             foreach (LiveSession s in _sessions) s.Dispose();
             _closing.Cancel();
-            if (_unsaved && AskBeforeClosing)
+            if (!saved && AskBeforeClosing)
                 MessageBox.Show("Compitum could not save the last changes to its list of sessions, because another program uses the file.\n\nYour conversations are not in this file. Claude Code still has them.",
                     "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
         };
@@ -160,11 +160,11 @@ internal sealed class MainWindow : Window
 
     // Only a client that can resume has sessions worth keeping; the records of a client not found today are kept as they were.
     // When another program blocks the file, the old list stays and the clock tries again.
-    private void Save()
+    private bool Save()
     {
         _unsaved = false;
-        try { Dispatch.Save(_orphans.Concat(_sessions.Where(s => s.Client.Resumes).Select(s => s.ToRecord()))); }
-        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { _unsaved = true; }
+        try { Dispatch.Save(_orphans.Concat(_sessions.Where(s => s.Client.Resumes).Select(s => s.ToRecord()))); return true; }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { _unsaved = true; return false; }
     }
 
     private void Build()
