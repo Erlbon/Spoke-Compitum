@@ -21,8 +21,8 @@ Compitum is new, and this is an early version. The files are not signed, so Wind
 ## What it can do
 
 - Run Claude Code, Antigravity, Codex and PowerShell, each in its own session.
-- Change the model and the effort of Claude Code with buttons.
-- Keep your Claude Code sessions when you close Compitum, and continue them later.
+- Change the model and the effort of Claude Code, and the model of Antigravity, with buttons.
+- Keep your Claude Code and Antigravity sessions when you close Compitum, and continue them later.
 - Show how full a Claude Code session is, and how much of your quota you have used.
 - Continue a full session in a new one, with a note about the work so far.
 
@@ -88,6 +88,8 @@ away. The tool's own settings decide when it asks you first.
 - Compitum also asks Claude Code for the context and the quota. For this, it replaces your own status line in these sessions.
   If you have Spoke-Struo, Compitum passes the quota on to it.
 - Compitum adds hooks to these sessions, so that Claude Code tells it which conversation is open and when it asks you something.
+- **Antigravity** gets the folder, your messages, the model that you choose, and a place for its log. Compitum reads the
+  conversation's id there.
 - **The other tools** get only the folder and your messages.
 
 Compitum has no account and does not use the internet itself. The AI tools do: they send your messages, and the files that
@@ -96,7 +98,7 @@ they read, to their makers. Their makers' terms and prices apply.
 ## Close, continue and take over
 
 Closing Compitum stops every session. It asks you first if a session works or needs you, or if you have used a tool that cannot
-be continued later. Claude Code sessions stay in the list. The other sessions do not.
+be continued later. Claude Code and Antigravity sessions stay in the list. The other sessions do not.
 
 When a Claude Code session is 80 percent full, Compitum shows it in the list. Press **Roll over** to move the work to a new
 session. This uses some of your quota. Read more in [Sessions](docs/SESSIONS.md).

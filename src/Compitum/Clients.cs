@@ -24,14 +24,21 @@ internal static class Clients
                 // Only a roll-over starts with a prompt. The user has not seen the new session yet, so it may read but not change anything.
                 if (l.Prompt is not null) a.AddRange(["--permission-mode", "plan", l.Prompt]);
                 return [.. a];
-            }));
+            }, Reports: true));
         }
 
-        foreach ((string name, string exe) in new[] { ("Antigravity", "agy.exe"), ("Codex", "codex.exe") })
+        if (OnPath("agy.exe") is { } agy)
         {
-            string? path = OnPath(exe);
-            if (path is not null) found.Add(new Client(name, path, [], [], false, _ => []));
+            // Antigravity makes its own conversation id; the log is where Compitum reads it (Dispatch.ReadConversation). Its model names carry the effort.
+            found.Add(new Client("Antigravity", agy, [], [], true, l =>
+            {
+                var a = new List<string> { "--log-file", Dispatch.LogFile(l.Id) };
+                if (l.Resume) a.AddRange(["--conversation", l.ToolId]);
+                if (l.Model.Length > 0) a.AddRange(["--model", l.Model]);
+                return [.. a];
+            }));
         }
+        if (OnPath("codex.exe") is { } codex) found.Add(new Client("Codex", codex, [], [], false, _ => []));
 
         string shell = OnPath("pwsh.exe") ?? OnPath("powershell.exe") ?? "powershell.exe";
         found.Add(new Client("PowerShell", shell, [], [], false, _ => ["-NoLogo"]));

@@ -12,7 +12,8 @@ Back to the [README](../README.md).
 | Session | After you close Compitum |
 |---|---|
 | Claude Code | It stays in the list. Click it to continue the same conversation. |
-| Antigravity, Codex and PowerShell | It is gone from the list. |
+| Antigravity | The same, once you have sent it a message. Before that, it is gone from the list. |
+| Codex and PowerShell | It is gone from the list. |
 
 A session in the list that is not open uses no memory. Compitum starts it again only when you click it. If its folder is not there
 any more, the session says so and does not start.
@@ -26,12 +27,20 @@ folder of that start picked, if it was started in a project's folder. The sessio
 To continue a Claude Code session that ran outside Compitum, start `Compitum.exe --continue "session id"` in the folder that the
 session ran in. Claude Code finds a session only from its own folder.
 
+## When a tool asks you something
+
+**Send** asks first when Claude Code asks you something, or may still ask if it can trust the folder. Antigravity, Codex and
+PowerShell tell Compitum nothing: it sees their question only if they ring the terminal's bell. Look at the conversation
+before you press **Send**.
+
 ## Change the tool, the model or the effort
 
 The buttons are above the conversation.
 
 - **The tool:** starts a new session in the same folder. The conversation does not go with it. The old session continues to run.
-- **The model** and **the effort:** Compitum sends `/model` or `/effort` to Claude Code. Do this when Claude Code is not asking
+- **Antigravity's model:** Compitum stops Antigravity and starts it again with the model, in the same conversation. The effort is
+  part of the model's name. Compitum asks first if Antigravity may be working or asking.
+- **Claude Code's model** and **effort:** Compitum sends `/model` or `/effort` to Claude Code. Do this when Claude Code is not asking
   you a question. Compitum asks you first if it sees a question, or if text that you typed may still wait in the conversation.
 
 > [!NOTE]
@@ -74,12 +83,12 @@ Everything is in `%LOCALAPPDATA%\Compitum`, as text that is not encrypted:
 
 | File or folder | What it is |
 |---|---|
-| `sessions.json` | The list of your Claude Code sessions: title, folder, model and effort |
+| `sessions.json` | The list of your Claude Code and Antigravity sessions: title, folder, model and effort |
 | Files with `damaged-` and a time in the name | A list that Compitum could not read. Compitum started with an empty list and kept this file. |
 | `folders.txt` | The six folders that you used last, for **New session** |
 | `compitum.lock` | Stops a second Compitum from using the same list. |
 | `handover` | The notes from the roll-overs |
-| `status` | For each session: the last reading of context and quota, the last event, and the settings that ask Claude Code for them. These settings are added to your own and do not change them. |
+| `status` | For each Claude Code session: the last reading of context and quota, the last event, and the settings that ask for them. These settings are added to your own and do not change them. For each Antigravity session: its log. |
 
 Compitum empties `status` each time it starts. It never deletes the other files. The conversations are not here: Claude Code keeps
 them itself. A file `claude-settings.json` is from version 0.1.2 or older. You can delete it.

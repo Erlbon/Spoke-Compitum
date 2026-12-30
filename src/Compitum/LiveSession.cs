@@ -9,7 +9,8 @@ namespace Compitum;
 internal sealed record Launch(string Id, string ToolId, string Model, string Effort, bool Resume, string? Prompt);
 
 /// <param name="Resumes">True when the client can pick a session up again by its id; only those sessions are saved.</param>
-internal sealed record Client(string Name, string Executable, string[] Models, string[] Efforts, bool Resumes, Func<Launch, string[]> Args);
+/// <param name="Reports">True for Claude Code: it takes our id, tells its state through hooks and a status line, and changes model while it runs.</param>
+internal sealed record Client(string Name, string Executable, string[] Models, string[] Efforts, bool Resumes, Func<Launch, string[]> Args, bool Reports = false);
 
 /// <summary>One session. It rests with no process until it is opened, and then runs the CLI in a ConPTY.</summary>
 internal sealed class LiveSession : IDisposable
@@ -65,8 +66,11 @@ internal sealed class LiveSession : IDisposable
     public WpfTerminalControl? View { get; private set; }
     public bool Running => Engine is { HasExited: false };
 
+    /// <summary>True when the session can be picked up again, so it stays in the list. Antigravity's can once its conversation is known.</summary>
+    public bool Saved => Client.Resumes && (Client.Reports || ToolId != Id);
+
     /// <summary>True when closing now stops work, or a used session that cannot be picked up again.</summary>
-    public bool LosesWork => Rolling || (Running && (Client.Resumes ? State is MarkState.Working or MarkState.Needs : _sent || View?.HadInput == true));
+    public bool LosesWork => Rolling || (Running && (Saved ? State is MarkState.Working or MarkState.Needs : _sent || View?.HadInput == true));
 
     private bool _sent;
     private DateTime _started;
@@ -99,6 +103,7 @@ internal sealed class LiveSession : IDisposable
         Engine.TitleChanged += t => { Title = t; Changed?.Invoke(); };
 
         State = MarkState.Working;
+        Dispatch.ClearLog(Id);
         try { Engine.StartPty(new TerminalLaunchSpec(Client.Name, Client.Executable, Client.Args(new Launch(Id, ToolId, Model, Effort, resume, prompt)), Folder)); }
         catch { Rest(); throw; }
     }
@@ -107,6 +112,11 @@ internal sealed class LiveSession : IDisposable
     /// <returns>The account's quota as this session last saw it.</returns>
     public Quota? ReadFeed()
     {
+        if (!Client.Reports)
+        {
+            if (Client.Resumes && Dispatch.ReadConversation(Id) is { } said && said != ToolId) { ToolId = said; Changed?.Invoke(); }
+            return null;
+        }
         if (Dispatch.ReadHook(Id) is { } hook && hook.At > _lastEvent && Dispatch.SessionId(hook.Event.SessionId) is { } open)
         {
             _lastEvent = hook.At;

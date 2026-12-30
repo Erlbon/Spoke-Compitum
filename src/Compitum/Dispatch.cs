@@ -8,6 +8,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Compitum;
 
@@ -210,6 +211,45 @@ internal static class Dispatch
             ["planCheckedAt"] = old?["planCheckedAt"]?.DeepClone(),
         };
         Swap(file, quota.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    public static string LogFile(string session) => Path.Combine(StatusFolder, session + ".log");
+
+    /// <summary>Takes away the log of the last start, which names an old conversation, and makes sure that the new one has a folder.</summary>
+    public static void ClearLog(string session)
+    {
+        Directory.CreateDirectory(StatusFolder);
+        File.Delete(LogFile(session));
+    }
+
+    /// <summary>The conversation that Antigravity last got a message in, as its log says; null when the log names none.</summary>
+    public static string? ReadConversation(string session)
+    {
+        try
+        {
+            using var log = new FileStream(LogFile(session), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(log);
+            string? last = null;
+            while (reader.ReadLine() is { } line)
+                if (Regex.Match(line, "Forwarding user message to conversation ([0-9a-f-]{36})") is { Success: true } m) last = SessionId(m.Groups[1].Value) ?? last;
+            return last;
+        }
+        catch (Exception e) when (IsUnusable(e)) { return null; }
+    }
+
+    /// <summary>The models that Antigravity offers now. Empty when it cannot say, such as before a sign-in.</summary>
+    public static async Task<string[]> ListModels(string agy)
+    {
+        var start = new ProcessStartInfo(agy, "models") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8 };
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            using Process process = Process.Start(start)!;
+            using CancellationTokenRegistration stop = limit.Token.Register(() => process.Kill(true));
+            string output = await process.StandardOutput.ReadToEndAsync(limit.Token);
+            return [.. output.Split('\n').Where(l => l.Contains('\t')).Select(l => l.Split('\t')[0].Trim())];
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or OperationCanceledException or InvalidOperationException) { return []; }
     }
 
     private static string StatusFile(string session) => Path.Combine(StatusFolder, session + ".json");
