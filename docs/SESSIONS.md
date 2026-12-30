@@ -16,8 +16,8 @@ Back to the [README](../README.md).
 
 A session in the list that is not open uses no memory. Compitum starts it again only when you click it.
 
-Only one Compitum window can be open. If you start Compitum again, the open window comes to the front. New sessions then use the
-folder of the last start. The sessions that are already open keep their own folder.
+Only one Compitum window can be open. If you start Compitum again, the open window comes to the front. New session then starts with the
+folder of that start picked, if it was started in a project's folder. The sessions that are already open keep their own folder.
 
 To continue a Claude Code session that ran outside Compitum, start `Compitum.exe --continue "session id"` in the folder that the
 session ran in. Claude Code finds a session only from its own folder.
@@ -64,6 +64,7 @@ Everything is in `%LOCALAPPDATA%\Compitum`, as text that is not encrypted:
 |---|---|
 | `sessions.json` | The list of your Claude Code sessions: title, folder, model and effort |
 | Files with `damaged-` and a time in the name | A list that Compitum could not read. Compitum started with an empty list and kept this file. |
+| `folders.txt` | The six folders that you used last, for **New session** |
 | `compitum.lock` | Stops a second Compitum from using the same list. |
 | `handover` | The notes from the roll-overs |
 | `status` | The last reading of context and quota from each session |

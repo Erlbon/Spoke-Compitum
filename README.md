@@ -45,15 +45,11 @@ Compitum shows the tools that it finds when it starts:
 
 ## First steps
 
-Compitum has no button to choose a folder. All new sessions use the folder that you start Compitum from. To change the folder,
-start Compitum again from another folder. No second window opens: the open window comes to the front and uses the new folder.
-
-1. Open a terminal in the folder of your project.
-2. Type the full path of `Compitum.exe` and press **Enter**. If you start it with a double-click, the sessions work in
-   Compitum's own folder.
-3. Press **New session** and choose a tool. The tool starts at once.
+1. Press **New session**.
+2. Pick the folder. The folder that you used last is picked already. Press **Another folder...** for a new one.
+3. Press the tool.
 4. Look at **Folder** in the **Session** tab. Make sure that it is the correct folder.
-5. Type in the box below the conversation, then press **Enter** or **Send**.
+5. Type in the box below the conversation, then press **Enter** or **Send**. **Shift+Enter** makes a new line.
 
 > [!WARNING]
 > Look at the conversation before you press **Send**. Compitum types your text into the tool and presses Enter. If the tool

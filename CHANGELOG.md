@@ -1,3 +1,8 @@
+Not released yet:
+
+- **Choose the folder:** New session shows the folders that you used and the tools in one panel.
+- **Longer messages:** the message box grows to eight lines. Shift+Enter makes a new line, and a paste keeps every line.
+
 New in 0.1.1:
 
 - **A question before it closes:** Compitum asks first when a session works or needs you, or when you have used a tool that cannot be continued later. Before, it stopped everything at once.
