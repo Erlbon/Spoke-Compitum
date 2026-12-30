@@ -5,8 +5,8 @@ using Roda.TerminalCore;
 
 namespace Compitum;
 
-/// <summary>What a client needs to be started: a new session, or one resumed by its id.</summary>
-internal sealed record Launch(string Id, string Model, string Effort, bool Resume, string? Prompt);
+/// <summary>What a client needs to be started: a new session, or one resumed by the tool's own id.</summary>
+internal sealed record Launch(string Id, string ToolId, string Model, string Effort, bool Resume, string? Prompt);
 
 /// <param name="Resumes">True when the client can pick a session up again by its id; only those sessions are saved.</param>
 internal sealed record Client(string Name, string Executable, string[] Models, string[] Efforts, bool Resumes, Func<Launch, string[]> Args);
@@ -19,6 +19,7 @@ internal sealed class LiveSession : IDisposable
         Client = client;
         Folder = folder;
         Id = saved?.Id ?? Guid.NewGuid().ToString();
+        ToolId = saved is { ToolId.Length: > 0 } ? saved.ToolId : Id;
         Model = saved?.Model ?? string.Empty;
         Effort = saved?.Effort ?? string.Empty;
         Title = saved?.Title ?? string.Empty;
@@ -29,6 +30,19 @@ internal sealed class LiveSession : IDisposable
     }
 
     public string Id { get; }
+
+    /// <summary>The conversation that is open in the tool. It becomes another one after /clear or /resume there.</summary>
+    public string ToolId { get; private set; }
+
+    /// <summary>True after /clear, until the first message: the tool has a new conversation with nothing in it.</summary>
+    public bool Cleared { get; private set; }
+
+    /// <summary>True once the tool's status line has come since it started. Claude Code shows none before the user trusts the folder.</summary>
+    public bool Reported { get; private set; }
+
+    /// <summary>True when text typed in the conversation can still wait there for Enter.</summary>
+    public bool HalfTyped { get; private set; }
+
     public Client Client { get; }
     public string Folder { get; }
     public string Model { get; set; }
@@ -55,29 +69,66 @@ internal sealed class LiveSession : IDisposable
     public bool LosesWork => Rolling || (Running && (Client.Resumes ? State is MarkState.Working or MarkState.Needs : _sent || View?.HadInput == true));
 
     private bool _sent;
+    private DateTime _started;
+    private DateTime _lastTyped;
+    private DateTime _lastEvent;
 
     public event Action? Changed;
 
     public SessionRecord ToRecord() => new()
     {
-        Id = Id, Client = Client.Name, Model = Model, Effort = Effort, Folder = Folder, Title = Title,
+        Id = Id, ToolId = ToolId, Client = Client.Name, Model = Model, Effort = Effort, Folder = Folder, Title = Title,
         ParentId = ParentId, Kind = Kind, RolledOver = RolledOver,
     };
 
     /// <summary>Starts the CLI: new, or (for a session that was resting) resumed by its id. A prompt is the first thing it is asked.</summary>
+    /// <exception cref="System.IO.IOException">The folder is gone, or a file of Compitum cannot be written.</exception>
+    /// <exception cref="System.ComponentModel.Win32Exception">Windows cannot start the tool.</exception>
     public void Start(Look look, bool resume, string? prompt = null)
     {
+        if (!System.IO.Directory.Exists(Folder)) throw new System.IO.DirectoryNotFoundException($"The folder of this session is not there any more: {Folder}");
+        _started = _lastTyped = _lastEvent = DateTime.UtcNow;
+        Reported = HalfTyped = Cleared = false;
         Engine = new TerminalEngineSession(120, 32, 10_000, Look.Argb(look.Text), Look.Argb(look.Screen));
         View = new WpfTerminalControl(Engine);
         View.ApplyLook(look.ForTerminal());
 
-        Engine.BellRang += () => { if (State == MarkState.Working) State = MarkState.Needs; Changed?.Invoke(); };
+        Engine.BellRang += () => { if (Running) State = MarkState.Needs; };
         Engine.ScreenChanged += () => { LastOutput = DateTime.UtcNow; };
         Engine.ProcessExited += _ => { State = MarkState.Done; Changed?.Invoke(); };
         Engine.TitleChanged += t => { Title = t; Changed?.Invoke(); };
 
         State = MarkState.Working;
-        Engine.StartPty(new TerminalLaunchSpec(Client.Name, Client.Executable, Client.Args(new Launch(Id, Model, Effort, resume, prompt)), Folder));
+        try { Engine.StartPty(new TerminalLaunchSpec(Client.Name, Client.Executable, Client.Args(new Launch(Id, ToolId, Model, Effort, resume, prompt)), Folder)); }
+        catch { Rest(); throw; }
+    }
+
+    /// <summary>Takes in what the tool has said since the last look: its open conversation, whether it asks something, and its context size.</summary>
+    /// <returns>The account's quota as this session last saw it.</returns>
+    public Quota? ReadFeed()
+    {
+        if (Dispatch.ReadHook(Id) is { } hook && hook.At > _lastEvent && Dispatch.SessionId(hook.Event.SessionId) is { } open)
+        {
+            _lastEvent = hook.At;
+            // An empty conversation cannot be continued, so the one before it stays the one to continue until the first message.
+            Cleared = hook.Event is { Event: "SessionStart", Source: "clear" } && open != ToolId;
+            if (!Cleared && open != ToolId) { ToolId = open; Changed?.Invoke(); }
+            if (hook.Event.Event is "PermissionRequest" or "PreToolUse" or "Notification") { if (hook.At > _lastTyped) State = MarkState.Needs; }
+            else if (State == MarkState.Needs) State = MarkState.Working;
+        }
+        if (Dispatch.ReadStatus(Id) is not { } status) return null;
+        if (status.At > _started) Reported = true;
+        ContextPercent = !Cleared && status.Reading.SessionId == ToolId ? status.Reading.ContextPercent : null;
+        return status.Reading is { FiveHour: null, SevenDay: null } ? null : new Quota(status.Reading.FiveHour, status.Reading.SevenDay, status.At);
+    }
+
+    /// <summary>The user typed or pasted something in the conversation, which can answer the tool's question.</summary>
+    /// <param name="done">True when nothing waits for Enter after it.</param>
+    public void Typed(bool done)
+    {
+        HalfTyped = !done;
+        _lastTyped = DateTime.UtcNow;
+        if (State == MarkState.Needs) State = MarkState.Working;
     }
 
     /// <summary>Ends the process and keeps the session: it rests until it is opened again.</summary>
@@ -90,8 +141,8 @@ internal sealed class LiveSession : IDisposable
         if (State != MarkState.RolledOver) State = MarkState.Done;
     }
 
-    // Output in the last three seconds is work; quiet is a finished turn. A bell is the tool asking for you.
-    // This is a guess from the screen, not the tool's own word; a question or permission prompt that rings no bell is missed.
+    // Output in the last three seconds is work; quiet is a finished turn. A bell is the tool asking for you, and Claude Code
+    // also says so itself (ReadFeed). For the other tools it is a guess: a question that rings no bell is missed.
     public void RefreshState()
     {
         if (!Running || State == MarkState.Needs) return;
@@ -108,7 +159,7 @@ internal sealed class LiveSession : IDisposable
     public void Send(string text)
     {
         if (Engine is null) return;
-        if (State == MarkState.Needs) State = MarkState.Working;
+        Typed(done: true);
         _sent = true;
         Engine.SendPaste(text);
         Engine.SendText("\r");

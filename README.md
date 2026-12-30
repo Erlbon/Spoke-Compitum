@@ -55,7 +55,9 @@ Compitum shows the tools that it finds when it starts:
 > Look at the conversation before you press **Send**. Compitum types your text into the tool and presses Enter. If the tool
 > asks a question at that moment, this can answer it. In PowerShell, your text runs as a command.
 
-You can also type directly in the conversation. There, **Ctrl+Shift+C** copies and **Ctrl+Shift+V** pastes.
+You can also type directly in the conversation. There, **Ctrl+Shift+C** copies and **Ctrl+Shift+V** pastes. A right-click copies
+the selected text, or pastes when nothing is selected. Compitum asks you first if the text has more than one line and the tool takes
+each line at once, as PowerShell can.
 
 ### Start options
 
@@ -74,8 +76,8 @@ You can also type directly in the conversation. There, **Ctrl+Shift+C** copies a
 | Tick | The tool is quiet, or it has stopped. |
 | Square | A new session has taken over this one. |
 
-Compitum guesses this from what is on the screen. A tool that asks you something without a sound shows a tick. Look at the
-conversation to be sure.
+Claude Code tells Compitum when it asks you something. This can take two seconds to show. For the other tools, Compitum guesses it
+from what is on the screen: a tool that asks you something without a sound shows a tick. Look at the conversation to be sure.
 
 ## What Compitum gives to the tools
 
@@ -85,6 +87,7 @@ away. The tool's own settings decide when it asks you first.
 - **Claude Code** gets the session, the model, the effort and your messages. A new session starts with the model Opus.
 - Compitum also asks Claude Code for the context and the quota. For this, it replaces your own status line in these sessions.
   If you have Spoke-Struo, Compitum passes the quota on to it.
+- Compitum adds hooks to these sessions, so that Claude Code tells it which conversation is open and when it asks you something.
 - **The other tools** get only the folder and your messages.
 
 Compitum has no account and does not use the internet itself. The AI tools do: they send your messages, and the files that

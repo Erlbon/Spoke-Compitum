@@ -28,12 +28,15 @@ internal sealed class MainWindow : Window
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private string _folder;
     private bool _closed;
+    private volatile bool _unsaved;
+    private readonly CancellationTokenSource _closing = new();
 
     /// <summary>False when Windows shuts down.</summary>
     public bool AskBeforeClosing { get; set; } = true;
 
     private Look _look;
     private LiveSession? _current;
+    private LiveSession? _shown;
     private Quota? _quota;
     private SetIn? _screenHost;
     private Border? _quotaHost;
@@ -58,7 +61,7 @@ internal sealed class MainWindow : Window
         UseLayoutRounding = true;
         WindowIcon.Follow(this);
 
-        Dispatch.WriteSettings();
+        Dispatch.ClearStatus();
         IReadOnlyList<SessionRecord> saved = Dispatch.Load(out string? damaged);
         foreach (SessionRecord record in saved)
         {
@@ -78,7 +81,17 @@ internal sealed class MainWindow : Window
 
         _tick.Tick += (_, _) => OnTick();
         _tick.Start();
-        Closed += (_, _) => { _closed = true; _tick.Stop(); Save(); foreach (LiveSession s in _sessions) s.Dispose(); };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _tick.Stop();
+            bool saved = Save();   // a tool that ends below sets _unsaved again
+            foreach (LiveSession s in _sessions) s.Dispose();
+            _closing.Cancel();
+            if (!saved && AskBeforeClosing)
+                MessageBox.Show("Compitum could not save the last changes to its list of sessions, because another program uses the file.\n\nYour conversations are not in this file. Claude Code still has them.",
+                    "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
+        };
     }
 
     private bool _continued;
@@ -87,14 +100,14 @@ internal sealed class MainWindow : Window
     /// Claude Code finds a session only from the folder that it ran in.</summary>
     private void Continue(StartRequest start)
     {
-        if (Find(start.Continue!) is { } known) { Open(known); return; }
+        if (_sessions.FirstOrDefault(s => s.ToolId == start.Continue) is { } known) { Open(known); return; }
         Client? client = _clients.FirstOrDefault(c => c.Resumes);
         if (client is null)
         {
             MessageBox.Show(this, "Compitum cannot find Claude Code on this PC, so it cannot continue the session.", "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        var session = new LiveSession(client, start.Folder, new SessionRecord { Id = start.Continue! });
+        var session = new LiveSession(client, start.Folder, new SessionRecord { Id = Guid.NewGuid().ToString(), ToolId = start.Continue! });
         Add(session);
         Open(session);
         Save();
@@ -105,7 +118,9 @@ internal sealed class MainWindow : Window
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         base.OnClosing(e);
-        if (e.Cancel || !AskBeforeClosing) return;
+        if (e.Cancel) return;
+        ReadFeeds();
+        if (!AskBeforeClosing) return;
         List<LiveSession> lost = [.. _sessions.Where(s => s.LosesWork)];
         if (lost.Count == 0) return;
         string names = string.Join("\n", lost.Take(8).Select(s => RowTitle(s) == s.Client.Name ? s.Client.Name : $"{s.Client.Name}: {RowTitle(s)}"))
@@ -140,14 +155,23 @@ internal sealed class MainWindow : Window
     private void Add(LiveSession s)
     {
         _sessions.Add(s);
-        s.Changed += () => Dispatcher.BeginInvoke(Save);
+        s.Changed += () => _unsaved = true;   // the clock saves it: a tool can change its title many times a second
     }
 
     // Only a client that can resume has sessions worth keeping; the records of a client not found today are kept as they were.
-    private void Save() => Dispatch.Save(_orphans.Concat(_sessions.Where(s => s.Client.Resumes).Select(s => s.ToRecord())));
+    // When another program blocks the file, the old list stays and the clock tries again.
+    private bool Save()
+    {
+        _unsaved = false;
+        try { Dispatch.Save(_orphans.Concat(_sessions.Where(s => s.Client.Resumes).Select(s => s.ToRecord()))); return true; }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { _unsaved = true; return false; }
+    }
 
     private void Build()
     {
+        // The window can be built again while the user types, such as when a roll-over ends. The keys must not go to the tool then.
+        int? caret = _prompt is { IsKeyboardFocused: true } && _shown == _current ? _prompt.CaretIndex : null;
+        _shown = _current;
         if (_screenHost is not null) _screenHost.Child = null;
         _rows.Clear();
         _marks.Clear();
@@ -172,7 +196,12 @@ internal sealed class MainWindow : Window
         root.Children.Add(right);
         Content = root;
 
-        if (_current?.View is { } view) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Keyboard.Focus(view));
+        if (caret is { } at && _prompt is { IsEnabled: true } prompt)
+        {
+            prompt.CaretIndex = at;
+            if (!prompt.Focus()) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Keyboard.Focus(prompt));
+        }
+        else if (_current?.View is { } view) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Keyboard.Focus(view));
     }
 
     private TextBlock T(string text, double size, Color color, bool semi = false) => new()
@@ -323,10 +352,21 @@ internal sealed class MainWindow : Window
         _current = s;
         if (!s.Running && !s.Rolling && s.Client.Resumes && !s.RolledOver)
         {
-            s.Busy = string.Empty;
-            s.Start(_look, resume: true);
+            TryStart(s, resume: true);
         }
         Build();
+    }
+
+    /// <summary>Starts the tool. When that fails, the session says why, and nothing else stops.</summary>
+    private bool TryStart(LiveSession s, bool resume)
+    {
+        s.Busy = string.Empty;
+        try { s.Start(_look, resume); return true; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or System.IO.IOException or UnauthorizedAccessException)
+        {
+            s.Busy = "Could not start: " + e.Message;
+            return false;
+        }
     }
 
     // A program names its window with its own file path until it sets a real title; that is not worth showing.
@@ -450,8 +490,11 @@ internal sealed class MainWindow : Window
         Grid.SetRow(stripPane, 0);
         grid.Children.Add(stripPane);
 
-        // The screen, set into the pane.
+        // The screen, set into the pane. It sees the user's input before the terminal does.
         _screenHost = new SetIn(_look) { Margin = new Thickness(0, 8, 0, 8) };
+        _screenHost.PreviewKeyDown += OnTerminalKey;
+        _screenHost.PreviewMouseDown += OnTerminalMouse;
+        _screenHost.PreviewTextInput += (_, e) => { if (e.Text.Length > 0 && !char.IsControl(e.Text[0])) _current?.Typed(done: false); };
         if (_current?.View is { } view)
         {
             view.Margin = new Thickness(6, 6, 0, 0);
@@ -536,7 +579,7 @@ internal sealed class MainWindow : Window
         };
         return $"Client: {_current.Client.Name}\nModel: {(_current.Model.Length > 0 ? _current.Model : "the client's default")}\nEffort: {(_current.Effort.Length > 0 ? _current.Effort : "the client's default")}\nFolder: {_current.Folder}\n" +
                $"Origin: {kind}\nContext: {(_current.ContextPercent is { } c ? Math.Round(c) + "%" : "no reading")}\n" +
-               $"State: {_current.State}\nProcess: {(_current.Running ? "running" : _current.Engine?.HasExited == true ? "ended, exit code " + _current.Engine.ExitCode : "none, it rests until opened")}\nId: {_current.Id}";
+               $"State: {_current.State}\nProcess: {(_current.Running ? "running" : _current.Engine?.HasExited == true ? "ended, exit code " + _current.Engine.ExitCode : "none, it rests until opened")}\nId: {_current.ToolId}";
     }
 
     private void RefreshSide()
@@ -552,9 +595,13 @@ internal sealed class MainWindow : Window
         {
             Model = model,
         };
+        if (!TryStart(session, resume: false))
+        {
+            MessageBox.Show(this, $"{client.Name}: {session.Busy}", "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         Add(session);
         Dispatch.UsedFolder(session.Folder);
-        session.Start(_look, resume: false);
         _current = session;
         Save();
         Build();
@@ -564,6 +611,12 @@ internal sealed class MainWindow : Window
     /// The old session stays in the list as history. Whatever goes wrong, the old session is still there to be opened again.</summary>
     private async Task RollOver(LiveSession old)
     {
+        old.ReadFeed();
+        if (old.Cleared)
+        {
+            MessageBox.Show(this, "The conversation in this session is empty, so there is nothing to roll over.", "Compitum", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         old.Busy = "Writing the hand-over note...";
         old.Rolling = true;
         old.Rest();
@@ -571,18 +624,19 @@ internal sealed class MainWindow : Window
         Build();
         try
         {
-            string note = await Dispatch.Summarise(old.Client, old.Id, old.Folder);
+            string note = await Dispatch.Summarise(old.Client, old.ToolId, old.Folder, _closing.Token);
             string id = Guid.NewGuid().ToString();
             Dispatch.SaveHandover(id, note);
             var next = new LiveSession(old.Client, old.Folder, new SessionRecord { Id = id, Model = old.Model, Effort = old.Effort, ParentId = old.Id, Kind = "rollover" });
+            next.Start(_look, resume: false, "The session before you was rolled over because it ran out of room; its hand-over note is in your instructions. Tell me in two lines where we stand and what is next. Then wait for my answer.");
             old.RolledOver = true;
             old.State = MarkState.RolledOver;
             old.Busy = string.Empty;
             Add(next);
-            next.Start(_look, resume: false, "The session before you was rolled over because it ran out of room; its hand-over note is in your instructions. Carry on from it, and tell me in two lines where we stand.");
             if (_current == old) _current = next;
             Save();
         }
+        catch (OperationCanceledException) { return; }   // Compitum has closed
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception or System.IO.IOException or UnauthorizedAccessException)
         {
             old.Busy = "Roll-over failed: " + e.Message;
@@ -592,8 +646,53 @@ internal sealed class MainWindow : Window
         Build();
     }
 
+    /// <summary>A command types text and presses Enter. That can answer a question, or send what already waits in the conversation.</summary>
+    private bool MayCommand(LiveSession s, string command)
+    {
+        if (!s.Running || (s.Reported && !s.HalfTyped && s.State != MarkState.Needs)) return true;
+        string why = s.State == MarkState.Needs ? $"{s.Client.Name} may be asking you something."
+            : s.HalfTyped ? "Text that you typed in the conversation may still wait there."
+            : $"{s.Client.Name} is still starting, or it asks if it may trust the folder.";
+        return Sure($"{why}\n\nCompitum now types \"{command}\" there and presses Enter. This can answer the question or send your text.");
+    }
+
+    /// <summary>Several lines are one message only for a tool that asks for pasted text as a whole. Any other tool, such as PowerShell,
+    /// takes each line as soon as it comes.</summary>
+    private bool MayPaste(LiveSession s, string text) =>
+        text.AsSpan().IndexOfAny('\r', '\n') < 0 || s.Engine?.BracketedPaste == true
+        || Sure($"This text has more than one line, or it ends with a line break. {s.Client.Name} takes each line at once. In PowerShell, each line runs as a command.");
+
+    private bool Sure(string text) =>
+        MessageBox.Show(this, text + "\n\nDo you want to continue?", "Compitum", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+
+    private void OnTerminalKey(object sender, KeyEventArgs e)
+    {
+        if (_current is not { } s) return;
+        if (e.Key == Key.V && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) e.Handled = !PasteAllowed(s);
+        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) s.Typed(done: true);
+        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control) s.Typed(done: true);
+        else if (e.Key == Key.Escape) s.Typed(done: !s.HalfTyped);
+    }
+
+    // A right-click without a selection pastes.
+    private void OnTerminalMouse(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Right && _current is { View.HasSelection: false } s) e.Handled = !PasteAllowed(s);
+    }
+
+    private bool PasteAllowed(LiveSession s)
+    {
+        string text;
+        try { text = Clipboard.GetText(); }
+        catch (System.Runtime.InteropServices.COMException) { return false; }   // another program holds the clipboard
+        if (!MayPaste(s, text)) return false;
+        if (text.Length > 0) s.Typed(done: false);
+        return true;
+    }
+
     private void SwitchModel(LiveSession s, string model)
     {
+        if (!MayCommand(s, "/model " + model)) return;
         s.Model = model;
         s.Send("/model " + model);
         Save();
@@ -602,6 +701,7 @@ internal sealed class MainWindow : Window
 
     private void SwitchEffort(LiveSession s, string effort)
     {
+        if (!MayCommand(s, "/effort " + effort)) return;
         s.Effort = effort;
         s.Send("/effort " + effort);
         Save();
@@ -610,11 +710,12 @@ internal sealed class MainWindow : Window
 
     private void SendPrompt()
     {
-        if (_current is null || !_current.Running || string.IsNullOrWhiteSpace(_promptText)) return;
-        _current.Send(_promptText);
+        // Another session can be opened while the question is on the screen: the text still goes to this one.
+        if (_current is not { Running: true } s || string.IsNullOrWhiteSpace(_promptText) || !MayPaste(s, _promptText)) return;
+        s.Send(_promptText);
         _promptText = string.Empty;
         if (_prompt is not null) _prompt.Text = string.Empty;
-        Keyboard.Focus(_current.View);
+        if (_current == s) Keyboard.Focus(s.View);
     }
 
     private void Pick(UIElement anchor, IEnumerable<(string Label, Action Do)> items)
@@ -702,7 +803,11 @@ internal sealed class MainWindow : Window
         if (++_ticks % 5 != 0) return;
 
         foreach (LiveSession s in _sessions) s.RefreshState();
-        if (_ticks % 20 == 0) ReadFeeds();
+        if (_ticks % 20 == 0)
+        {
+            ReadFeeds();
+            if (_unsaved) Save();
+        }
 
         foreach ((LiveSession s, (MarkView mark, TextBlock title)) in _rows)
         {
@@ -723,9 +828,7 @@ internal sealed class MainWindow : Window
     {
         foreach (LiveSession s in _sessions.Where(s => s.Running && s.Client.Resumes))
         {
-            if (Dispatch.ReadStatus(s.Id) is not { } status) continue;
-            s.ContextPercent = status.ContextPercent;
-            if (status.Quota is { } q && (_quota is null || q.At > _quota.At)) _quota = q;
+            if (s.ReadFeed() is { } q && (_quota is null || q.At > _quota.At)) _quota = q;
         }
         if (_quotaHost is not null) _quotaHost.Child = QuotaBlock();
     }

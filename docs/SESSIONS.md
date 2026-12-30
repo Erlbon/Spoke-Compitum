@@ -14,7 +14,11 @@ Back to the [README](../README.md).
 | Claude Code | It stays in the list. Click it to continue the same conversation. |
 | Antigravity, Codex and PowerShell | It is gone from the list. |
 
-A session in the list that is not open uses no memory. Compitum starts it again only when you click it.
+A session in the list that is not open uses no memory. Compitum starts it again only when you click it. If its folder is not there
+any more, the session says so and does not start.
+
+If you use `/clear` or `/resume` in Claude Code, the session in the list follows the conversation that is open then. After `/clear`,
+this happens with your first message. Claude Code keeps the conversation before it: use `/resume` there to find it.
 
 Only one Compitum window can be open. If you start Compitum again, the open window comes to the front. New session then starts with the
 folder of that start picked, if it was started in a project's folder. The sessions that are already open keep their own folder.
@@ -28,7 +32,11 @@ The buttons are above the conversation.
 
 - **The tool:** starts a new session in the same folder. The conversation does not go with it. The old session continues to run.
 - **The model** and **the effort:** Compitum sends `/model` or `/effort` to Claude Code. Do this when Claude Code is not asking
-  you a question.
+  you a question. Compitum asks you first if it sees a question, or if text that you typed may still wait in the conversation.
+
+> [!NOTE]
+> Claude Code saves the model that you choose this way as your default. It then also applies to new sessions outside Compitum. The same
+> goes for the effort, but not for **max**.
 
 ## Roll over to a new session
 
@@ -39,7 +47,7 @@ roll-over by itself.
 
 > [!WARNING]
 > Answer Claude Code's questions, and let long commands finish, before you press **Roll over**. A roll-over stops the old
-> session at once, with a question or a command that is still open. The new session then starts to work by itself.
+> session at once, with a question or a command that is still open.
 
 What Compitum does:
 
@@ -47,7 +55,11 @@ What Compitum does:
 2. It asks Claude Code for a note about the work. Claude Code reads the whole conversation again, which uses some of your quota.
 3. It starts a new session in the same folder, with the same model and effort. The new session gets the note.
 
-This can take up to ten minutes. If the note fails, the old session stays in the list. Click it to continue it.
+The new session starts in Claude Code's plan mode: it tells you where the work stands, and does not change files. To let it work,
+press **Shift+Tab** in the conversation until it shows the mode that you want.
+
+This can take up to ten minutes. If the note fails, or the new session does not start, the old session stays in the list. Click it to
+continue it. If you close Compitum in this time, the note stops too.
 
 The old session stays under the new one. Click **earlier session** to see it. Compitum cannot open its conversation again, but
 Claude Code still has it:
@@ -67,10 +79,10 @@ Everything is in `%LOCALAPPDATA%\Compitum`, as text that is not encrypted:
 | `folders.txt` | The six folders that you used last, for **New session** |
 | `compitum.lock` | Stops a second Compitum from using the same list. |
 | `handover` | The notes from the roll-overs |
-| `status` | The last reading of context and quota from each session |
-| `claude-settings.json` | Asks Claude Code for that reading. Your own Claude Code settings do not change. |
+| `status` | For each session: the last reading of context and quota, the last event, and the settings that ask Claude Code for them. These settings are added to your own and do not change them. |
 
-Compitum never deletes these files. The conversations are not here: Claude Code keeps them itself.
+Compitum empties `status` each time it starts. It never deletes the other files. The conversations are not here: Claude Code keeps
+them itself. A file `claude-settings.json` is from version 0.1.2 or older. You can delete it.
 
 There is no button to take a session out of the list. To empty the list, close Compitum and delete `sessions.json`. This does not
 delete the conversations in Claude Code, but you need the id of a session to find it again.
