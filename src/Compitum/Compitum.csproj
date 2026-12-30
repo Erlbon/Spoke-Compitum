@@ -27,4 +27,6 @@
     <EmbeddedResource Include="Compitum.ico;Compitum-light.ico;..\..\CHANGELOG.md" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <Import Project="..\..\Roda-Look\Roda-Look.props" />
+
 </Project>
