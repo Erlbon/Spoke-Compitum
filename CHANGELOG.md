@@ -1,4 +1,4 @@
-Not released yet:
+New in 0.1.4:
 
 - **Antigravity:** its sessions stay in the list and continue the same conversation, and **Model** lists its models. The effort is part of each model's name.
 - **Send waits:** when a tool may be asking you something, **Send** asks first.
