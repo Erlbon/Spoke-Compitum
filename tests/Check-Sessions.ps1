@@ -4,8 +4,6 @@ param([Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$Picture
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'This test changes your list of sessions. It runs only on GitHub.' }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
-Add-Type -Namespace Test -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
-[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
 
 $dir = Join-Path ([IO.Path]::GetTempPath()) "compitum-$([guid]::NewGuid().ToString('N'))"
 Expand-Archive $Zip "$dir\app"
@@ -95,12 +93,14 @@ function Answer-Question($p, [string]$button) {
         $question = $auto::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $and)
     }
     if (-not $question) { throw 'Compitum did not ask before it closed' }
+    Start-Sleep -Seconds 1
     $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $picture = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
     [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
     $picture.Save("$Pictures\close-$button.png")
-    # Windows' own message box: its buttons have the numbers 1 (OK) and 2 (Cancel). 0xF5 is a click.
-    $null = [Test.User32]::PostMessage([Test.User32]::GetDlgItem([IntPtr]$question.Current.NativeWindowHandle, @{ cancel = 2; ok = 1 }[$button]), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+    $question.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($auto::NameProperty, @{ cancel = 'Cancel'; ok = 'Close Compitum' }[$button]),
+        [System.Windows.Automation.PropertyCondition]::new($auto::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
 # --- 2. --continue: at the start, from a second start, and for a session that is already open ---
