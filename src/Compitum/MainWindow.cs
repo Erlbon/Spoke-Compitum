@@ -229,7 +229,7 @@ internal sealed class MainWindow : Window
 
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         var theme = new CutButton(_look, _look == Look.Light ? "Dark" : "Light", fontSize: 12);
-        theme.Click += () =>
+        theme.Click += (_, _) =>
         {
             _look = _look == Look.Light ? Look.Dark : Look.Light;
             foreach (LiveSession s in _sessions) s.ApplyLook(_look);
@@ -244,15 +244,15 @@ internal sealed class MainWindow : Window
         DockPanel.SetDock(head, Dock.Top);
         dock.Children.Add(head);
 
-        var add = new CutButton(_look, "New session", primary: true);
+        var add = new CutButton(_look, "New session", "RodaButtonHot");
         add.HorizontalAlignment = HorizontalAlignment.Stretch;
         add.Margin = new Thickness(0, 0, 0, 12);
-        add.Click += () => PickNewSession(add);
+        add.Click += (_, _) => PickNewSession(add);
         DockPanel.SetDock(add, Dock.Top);
         dock.Children.Add(add);
 
         var about = new CutButton(_look, "About", fontSize: 12) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
-        about.Click += () => AboutWindow.ShowFor(this, _look, _clients);
+        about.Click += (_, _) => AboutWindow.ShowFor(this, _look, _clients);
         DockPanel.SetDock(about, Dock.Bottom);
         dock.Children.Add(about);
 
@@ -465,25 +465,25 @@ internal sealed class MainWindow : Window
         {
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             var client = new CutButton(_look, cur.Client.Name + "  \u25BE", fontSize: 13);
-            client.Click += () => Pick(client, _clients.Select(c => (c.Name, (Action)(() => StartSession(c, c.Models.FirstOrDefault() ?? string.Empty, cur.Folder, cur)))));
+            client.Click += (_, _) => Pick(client, _clients.Select(c => (c.Name, (Action)(() => StartSession(c, c.Models.FirstOrDefault() ?? string.Empty, cur.Folder, cur)))));
             buttons.Children.Add(client);
             if (cur.Client.Resumes)
             {
                 var model = new CutButton(_look, (cur.Model.Length == 0 ? "Model" : Label(cur.Model)) + "  \u25BE", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
-                model.Click += () => _ = PickModel(model, cur);
+                model.Click += (_, _) => _ = PickModel(model, cur);
                 buttons.Children.Add(model);
             }
             if (cur.Client.Efforts.Length > 0)
             {
                 var effort = new CutButton(_look, (cur.Effort.Length == 0 ? "Effort" : Label(cur.Effort)) + "  \u25BE", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
-                effort.Click += () => Pick(effort, cur.Client.Efforts.Select(e => (Label(e), (Action)(() => SwitchEffort(cur, e)))));
+                effort.Click += (_, _) => Pick(effort, cur.Client.Efforts.Select(e => (Label(e), (Action)(() => SwitchEffort(cur, e)))));
                 buttons.Children.Add(effort);
             }
             if (cur.Client.Reports && cur.Running && !cur.Rolling)
             {
                 var roll = new CutButton(_look, "Roll over", fontSize: 13) { Margin = new Thickness(8, 0, 0, 0) };
                 roll.ToolTip = "Stops this session and starts a new one with a hand-over note from it. Writing the note uses some of your quota.\nThis session stays in the list, folded under the new one.";
-                roll.Click += () => _ = RollOver(cur);
+                roll.Click += (_, _) => _ = RollOver(cur);
                 buttons.Children.Add(roll);
             }
             Grid.SetColumn(buttons, 3);
@@ -533,8 +533,8 @@ internal sealed class MainWindow : Window
         // Preview: the box would take Enter as a new line before KeyDown. Shift+Enter is left to the box.
         _prompt.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && Keyboard.Modifiers != ModifierKeys.Shift) { SendPrompt(); e.Handled = true; } };
         var field = new SetIn(_look) { MinHeight = 38, Child = _prompt };
-        var send = new CutButton(_look, "Send", primary: true) { Margin = new Thickness(8, 0, 0, 0), Height = 38, VerticalAlignment = VerticalAlignment.Bottom };
-        send.Click += SendPrompt;
+        var send = new CutButton(_look, "Send", "RodaButtonHot") { Margin = new Thickness(8, 0, 0, 0), Height = 38, VerticalAlignment = VerticalAlignment.Bottom };
+        send.Click += (_, _) => SendPrompt();
         Grid.SetColumn(field, 0);
         Grid.SetColumn(send, 1);
         box.Children.Add(field);
@@ -555,9 +555,9 @@ internal sealed class MainWindow : Window
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         foreach (string name in SideTabs)
         {
-            var tab = new CutButton(_look, name, primary: name == _sideTab, fontSize: 12) { Margin = new Thickness(0, 0, 6, 0) };
+            var tab = new CutButton(_look, name, "RodaSegment", 12) { Tag = name == _sideTab ? "sel" : null, Margin = new Thickness(0, 0, 6, 0) };
             string picked = name;
-            tab.Click += () => { _sideTab = picked; RefreshSide(); Build(); };
+            tab.Click += (_, _) => { _sideTab = picked; RefreshSide(); Build(); };
             tabs.Children.Add(tab);
         }
         DockPanel.SetDock(tabs, Dock.Top);
@@ -798,7 +798,7 @@ internal sealed class MainWindow : Window
                 stack.Children.Add(row);
             }
             var other = new CutButton(_look, "Another folder...", fontSize: 13) { Margin = new Thickness(0, 6, 0, 10) };
-            other.Click += () =>
+            other.Click += (_, _) =>
             {
                 popup.IsOpen = false;
                 var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "The folder that the session works in", InitialDirectory = _folder };
@@ -811,7 +811,7 @@ internal sealed class MainWindow : Window
             foreach (Client client in _clients)
             {
                 var start = new CutButton(_look, client.Name, fontSize: 13) { Margin = new Thickness(0, 4, 0, 0) };
-                start.Click += () => { popup.IsOpen = false; StartSession(client, client.Models.FirstOrDefault() ?? string.Empty); };
+                start.Click += (_, _) => { popup.IsOpen = false; StartSession(client, client.Models.FirstOrDefault() ?? string.Empty); };
                 stack.Children.Add(start);
             }
         }
