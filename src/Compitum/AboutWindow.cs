@@ -43,6 +43,7 @@ internal sealed class AboutWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         Resources = look.Controls;
+        Style = (Style)FindResource("RodaWindow");
         Background = look.Brush(look.Card);
         FontFamily = RodaFonts.Text;
         WindowIcon.Follow(this);

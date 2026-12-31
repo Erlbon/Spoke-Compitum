@@ -179,6 +179,7 @@ internal sealed class MainWindow : Window
         _marks.Clear();
 
         Resources = _look.Controls;
+        Style ??= (Style)FindResource("RodaWindow");
         Background = _look.Brush(_look.Room);
         FontFamily = RodaFonts.Text;
 
