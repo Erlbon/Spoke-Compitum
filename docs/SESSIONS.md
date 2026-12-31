@@ -79,7 +79,9 @@ Claude Code still has it:
 
 ## What Compitum saves
 
-Everything is in `%LOCALAPPDATA%\Compitum`, as text that is not encrypted:
+Everything is in `Home\<your user name>\Compitum` in the Roda folder (usually `C:\Roda`), as text that is not encrypted.
+Without Roda on the PC, it is in `%LOCALAPPDATA%\Compitum`. Compitum moves the files from there when it finds Roda.
+
 
 | File or folder | What it is |
 |---|---|

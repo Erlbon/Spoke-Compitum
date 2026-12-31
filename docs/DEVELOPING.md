@@ -47,5 +47,5 @@ Merge the pull request when its check passes. GitHub then publishes the release.
 - **Hooks:** the same settings file makes Claude Code run `Compitum.exe --hook <session>` when a conversation starts, at each message,
   and when it asks something. Compitum keeps only the event and the id of the conversation. `Id` in `sessions.json` is Compitum's own
   name for a session, and `ToolId` is the conversation that is open in it: `/clear` changes only the second.
-- **State:** `Dispatch.cs` reads and writes the files in `%LOCALAPPDATA%\Compitum`. [Sessions](SESSIONS.md) lists them.
+- **State:** `Dispatch.cs` reads and writes Compitum's files. [Sessions](SESSIONS.md) says where they are and lists them.
 - **Changelog:** `CHANGELOG.md` is built into the program and shown in **About**.
