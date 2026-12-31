@@ -62,15 +62,17 @@ internal sealed record Look(
         return b;
     }
 
-    /// <summary>Roda-Look's buttons in these colours.</summary>
-    public ResourceDictionary Buttons => _buttons ??= new ResourceDictionary
+    /// <summary>Roda-Look in these colours.</summary>
+    public ResourceDictionary Controls => _controls ??= new ResourceDictionary
     {
-        MergedDictionaries = { new ResourceDictionary { Source = new Uri("/Compitum;component/Roda-Look/Buttons.xaml", UriKind.Relative) } },
+        MergedDictionaries = { From("Buttons"), From("Inputs") },
         ["RodaBarText"] = Brush(Text), ["RodaBarLine"] = Brush(Edge), ["RodaBarAmber"] = Brush(Accent), ["RodaAccent"] = Brush(Accent),
         ["RodaBarRise"] = Gradient(ButtonTop, ButtonBottom), ["MenuHeaderButtonRaised"] = Gradient(LitTop, LitBottom), ["MenuHeaderButtonSunken"] = Gradient(PressedTop, PressedBottom),
     };
 
-    private ResourceDictionary? _buttons;
+    private ResourceDictionary? _controls;
+
+    private static ResourceDictionary From(string file) => new() { Source = new Uri($"/Compitum;component/Roda-Look/{file}.xaml", UriKind.Relative) };
 
     public TerminalLook ForTerminal()
     {

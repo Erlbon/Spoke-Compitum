@@ -524,11 +524,11 @@ internal sealed class MainWindow : Window
         box.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _prompt = new TextBox
         {
-            Text = _promptText, BorderThickness = new Thickness(0), Background = Brushes.Transparent, FontSize = 14,
-            Foreground = _look.Brush(_look.Text), CaretBrush = _look.Brush(_look.Text), VerticalContentAlignment = VerticalAlignment.Center,
+            Resources = _look.Controls, Text = _promptText, FontSize = 14,
             Margin = new Thickness(10, 6, 10, 6), IsEnabled = _current?.Running == true,
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxLines = 8, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
+        _prompt.SetResourceReference(StyleProperty, "RodaSearchBox");
         _prompt.TextChanged += (_, _) => _promptText = _prompt.Text;
         // Preview: the box would take Enter as a new line before KeyDown. Shift+Enter is left to the box.
         _prompt.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && Keyboard.Modifiers != ModifierKeys.Shift) { SendPrompt(); e.Handled = true; } };
