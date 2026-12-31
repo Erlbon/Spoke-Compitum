@@ -77,9 +77,9 @@ internal sealed class MainWindow : Window
         OpenByName(start.Open);
         if (start.Continue is not null) ContentRendered += (_, _) => { if (!_continued) { _continued = true; Continue(start); } };
         if (damaged is not null)
-            ContentRendered += (_, _) => MessageBox.Show(this,
+            ContentRendered += (_, _) => RodaQuestion.Tell(this,
                 $"Compitum cannot read its list of sessions, because the file is damaged. The list is now empty.\n\nCompitum kept the damaged file here:\n{damaged}\n\nYour conversations are not in this file. Claude Code still has them.",
-                "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "Compitum", RodaQuestion.Warning);
 
         _tick.Tick += (_, _) => OnTick();
         _tick.Start();
@@ -91,8 +91,8 @@ internal sealed class MainWindow : Window
             foreach (LiveSession s in _sessions) s.Dispose();
             _closing.Cancel();
             if (!saved && AskBeforeClosing)
-                MessageBox.Show("Compitum could not save the last changes to its list of sessions, because another program uses the file.\n\nYour conversations are not in this file. Claude Code still has them.",
-                    "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
+                RodaQuestion.Tell(null, "Compitum could not save the last changes to its list of sessions, because another program uses the file.\n\nYour conversations are not in this file. Claude Code still has them.",
+                    "Compitum", RodaQuestion.Warning);
         };
     }
 
@@ -127,9 +127,9 @@ internal sealed class MainWindow : Window
         if (lost.Count == 0) return;
         string names = string.Join("\n", lost.Take(8).Select(s => RowTitle(s) == s.Client.Name ? s.Client.Name : $"{s.Client.Name}: {RowTitle(s)}"))
             + (lost.Count > 8 ? $"\nand {lost.Count - 8} more" : string.Empty);
-        e.Cancel = MessageBox.Show(this,
+        e.Cancel = RodaQuestion.Ask(this,
             $"These sessions are working, or you cannot continue them later:\n\n{names}\n\nIf you close Compitum, they stop, and you can lose unsaved work.",
-            "Close Compitum", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK;
+            "Close Compitum", "Close Compitum", safe: true, sign: RodaQuestion.Warning) != true;
     }
 
     private void OpenByName(string? name)
@@ -602,7 +602,7 @@ internal sealed class MainWindow : Window
         };
         if (!TryStart(session, resume: false))
         {
-            MessageBox.Show(this, $"{client.Name}: {session.Busy}", "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
+            RodaQuestion.Tell(this, $"{client.Name}: {session.Busy}", "Compitum", RodaQuestion.Warning);
             return;
         }
         Add(session);
@@ -619,7 +619,7 @@ internal sealed class MainWindow : Window
         old.ReadFeed();
         if (old.Cleared)
         {
-            MessageBox.Show(this, "The conversation in this session is empty, so there is nothing to roll over.", "Compitum", MessageBoxButton.OK, MessageBoxImage.Information);
+            RodaQuestion.Tell(this, "The conversation in this session is empty, so there is nothing to roll over.", "Compitum");
             return;
         }
         old.Busy = "Writing the hand-over note...";
@@ -668,7 +668,7 @@ internal sealed class MainWindow : Window
         || Sure($"This text has more than one line, or it ends with a line break. {s.Client.Name} takes each line at once. In PowerShell, each line runs as a command.");
 
     private bool Sure(string text) =>
-        MessageBox.Show(this, text + "\n\nDo you want to continue?", "Compitum", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+        RodaQuestion.Ask(this, text + "\n\nDo you want to continue?", "Compitum", "Continue", safe: true, sign: RodaQuestion.Warning) == true;
 
     private void OnTerminalKey(object sender, KeyEventArgs e)
     {
@@ -700,7 +700,7 @@ internal sealed class MainWindow : Window
         string[] models = s.Client.Reports ? s.Client.Models : await Dispatch.ListModels(s.Client.Executable);
         if (models.Length == 0)
         {
-            MessageBox.Show(this, $"{s.Client.Name} gave no list of models. Check that you are signed in to it.", "Compitum", MessageBoxButton.OK, MessageBoxImage.Information);
+            RodaQuestion.Tell(this, $"{s.Client.Name} gave no list of models. Check that you are signed in to it.", "Compitum");
             return;
         }
         Pick(anchor, models.Select(m => (Label(m), (Action)(() => SwitchModel(s, m)))));
