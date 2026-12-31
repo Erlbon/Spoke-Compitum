@@ -102,7 +102,7 @@ internal sealed class AboutWindow : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 12) };
         var send = new CutButton(_look, "Send feedback...");
         send.ToolTip = "Opens a public page on GitHub, with Compitum's version and Windows' build filled in.\nNothing is sent until you send it there.";
-        send.Click += () => Open(Feedback.Link(_clients.Select(c => c.Name)));
+        send.Click += (_, _) => Open(Feedback.Link(_clients.Select(c => c.Name)));
         var changes = new CutButton(_look, "Changelog") { Margin = new Thickness(8, 0, 0, 0) };
         buttons.Children.Add(send);
         buttons.Children.Add(changes);
@@ -114,7 +114,7 @@ internal sealed class AboutWindow : Window
             Margin = new Thickness(0, 0, 0, 12), Content = Changelog(),
         };
         page.Children.Add(log);
-        changes.Click += () => log.Visibility = log.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        changes.Click += (_, _) => log.Visibility = log.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         page.Children.Add(_note);
 
         // 5: quiet lines, with links. "the Roda Works" is the credit; it opens Roda's page.
