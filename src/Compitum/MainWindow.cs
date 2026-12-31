@@ -179,7 +179,7 @@ internal sealed class MainWindow : Window
         _marks.Clear();
 
         Background = _look.Brush(_look.Room);
-        FontFamily = new FontFamily(Look.TextFont);
+        FontFamily = RodaFonts.Text;
 
         var root = new Grid { Margin = new Thickness(8) };
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
@@ -211,7 +211,7 @@ internal sealed class MainWindow : Window
         Text = text,
         FontSize = size,
         Foreground = _look.Brush(color),
-        FontFamily = new FontFamily(size <= 11 ? Look.SmallFont : Look.TextFont),
+        FontFamily = size <= RodaFonts.SmallSize ? RodaFonts.Small : RodaFonts.Text,
         FontWeight = semi ? FontWeights.SemiBold : FontWeights.Normal,
         TextTrimming = TextTrimming.CharacterEllipsis,
     };
@@ -512,7 +512,7 @@ internal sealed class MainWindow : Window
                     : _current.RolledOver ? "This session was rolled over. It is kept in the list as history; its thread is not shown here yet."
                     : "This session has no process. It cannot be picked up again.",
                 FontSize = 15, Foreground = _look.Brush(_look.Subtext), TextWrapping = TextWrapping.Wrap, MaxWidth = 460,
-                FontFamily = new FontFamily(Look.TextFont), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                FontFamily = RodaFonts.Text, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             };
         }
         Grid.SetRow(_screenHost, 1);

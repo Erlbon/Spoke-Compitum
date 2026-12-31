@@ -13,14 +13,8 @@ internal sealed record Look(
     Color Card, Color Room, Color ButtonTop, Color ButtonBottom, Color Screen, Color Shadow, byte ShadowAlpha,
     Color[] Ansi)
 {
-    // The font files sit in a Fonts folder beside the program (WPF does not find them as packed resources in this app).
-    private static readonly string FontFolder = new Uri(Path.Combine(AppContext.BaseDirectory, "Fonts") + Path.DirectorySeparatorChar).AbsoluteUri;
-
-    public static readonly string TextFont = FontFolder + "#Jost, Segoe UI, Tahoma";
-
-    public static readonly string SmallFont = FontFolder + "#Atkinson Hyperlegible Next, Segoe UI, Tahoma";
-
-    public static readonly string MonoFont = FontFolder + "#Atkinson Hyperlegible Mono, Cascadia Mono, Consolas";
+    // The terminal takes its font by name, and WPF finds a font named in code only as a file, in the Fonts folder beside the program.
+    private static readonly string MonoFont = new Uri(Path.Combine(AppContext.BaseDirectory, "Fonts") + Path.DirectorySeparatorChar).AbsoluteUri + "#Atkinson Hyperlegible Mono, Cascadia Mono, Consolas";
 
     private static Color C(uint rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 

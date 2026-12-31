@@ -10,6 +10,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Roda.Common;
 
 namespace Compitum;
 
@@ -42,7 +43,7 @@ internal sealed class AboutWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         Background = look.Brush(look.Card);
-        FontFamily = new FontFamily(Look.TextFont);
+        FontFamily = RodaFonts.Text;
         WindowIcon.Follow(this);
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
@@ -53,7 +54,7 @@ internal sealed class AboutWindow : Window
     private TextBlock Text(string text, double size, Color color, bool georgia = false, bool bold = false) => new()
     {
         Text = text, FontSize = size, Foreground = _look.Brush(color), TextWrapping = TextWrapping.Wrap,
-        FontFamily = new FontFamily(georgia ? "Georgia" : size <= 11 ? Look.SmallFont : Look.TextFont),
+        FontFamily = georgia ? new FontFamily("Georgia") : size <= RodaFonts.SmallSize ? RodaFonts.Small : RodaFonts.Text,
         FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
     };
 
