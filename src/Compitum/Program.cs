@@ -29,7 +29,7 @@ public static class Program
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             MainWindow window;
-            try { window = new MainWindow(args.Contains("--dark"), start); }
+            try { window = new MainWindow(args.Contains("--dark") || Roda.Common.RodaSettings.IsDark, start); }
             catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
             {
                 MessageBox.Show($"Compitum cannot read its list of sessions now. Another program may be using it.\n\n{e.Message}\n\nNothing is lost. Start Compitum again.",

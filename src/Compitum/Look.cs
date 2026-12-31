@@ -1,38 +1,30 @@
 // Licensed under the Apache License 2.0.
-// Roda's Metal Light and Dark theme tokens (Roda docs/design.md) and the look a terminal gets in them: every colour a tool
-// asks for with the standard ANSI numbers is swapped for the theme's own.
+// Roda's Metal Light and Dark (Roda-Look) and the look a terminal gets in them: every colour a tool asks for with the standard
+// ANSI numbers is swapped for the theme's own.
 
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using Quadrum.Terminal;
+using Roda.Common;
 
 namespace Compitum;
 
-internal sealed record Look(
-    Color BarTop, Color BarBottom, Color Edge, Color Text, Color Subtext, Color Accent, Color OnAccent,
-    Color Card, Color Room, Color ButtonTop, Color ButtonBottom, Color LitTop, Color LitBottom, Color PressedTop, Color PressedBottom, Color Screen, Color Shadow, byte ShadowAlpha,
-    Color[] Ansi)
+internal sealed record Look(ResourceDictionary Controls, Color Screen, byte ShadowAlpha, Color[] Ansi)
 {
     // The terminal takes its font by name, and WPF finds a font named in code only as a file, in the Fonts folder beside the program.
     private static readonly string MonoFont = new Uri(Path.Combine(AppContext.BaseDirectory, "Fonts") + Path.DirectorySeparatorChar).AbsoluteUri + "#Atkinson Hyperlegible Mono, Cascadia Mono, Consolas";
 
     private static Color C(uint rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
-    public static readonly Look Light = new(
-        BarTop: C(0xE4E6EA), BarBottom: C(0xC3C7CD), Edge: C(0x8E949C), Text: C(0x1D2330), Subtext: C(0x5A616C),
-        Accent: C(0x3C5F86), OnAccent: C(0xFFFFFF), Card: C(0xF7F8F9), Room: C(0xD7DADE),
-        ButtonTop: C(0xF2F3F5), ButtonBottom: C(0xD3D6DB), LitTop: C(0xF8F9FA), LitBottom: C(0xF2F3F5), PressedTop: C(0x9FAFC2), PressedBottom: C(0xC6D1DD), Screen: C(0xECEEF1), Shadow: C(0x000000), ShadowAlpha: 0x22,
+    public static readonly Look Light = new(In(dark: false), Screen: C(0xECEEF1), ShadowAlpha: 0x22,
         Ansi: new[]
         {
             C(0x1D2330), C(0x9B3D33), C(0x2F6B4A), C(0x8A6410), C(0x3C5F86), C(0x7A4A86), C(0x2F6F7A), C(0x5A616C),
             C(0x5A616C), C(0xB5483C), C(0x3A8059), C(0xA07814), C(0x4F78A8), C(0x8F5C9C), C(0x3C8590), C(0x1D2330),
         });
 
-    public static readonly Look Dark = new(
-        BarTop: C(0x1E2535), BarBottom: C(0x171C27), Edge: C(0x313B4F), Text: C(0xE6E9EF), Subtext: C(0x9AA4B5),
-        Accent: C(0xE8A33D), OnAccent: C(0x12171F), Card: C(0x1E2535), Room: C(0x12171F),
-        ButtonTop: C(0x2A3349), ButtonBottom: C(0x1E2535), LitTop: C(0x36415C), LitBottom: C(0x1F2739), PressedTop: C(0x12171F), PressedBottom: C(0x2E3850), Screen: C(0x0F131B), Shadow: C(0x000000), ShadowAlpha: 0x59,
+    public static readonly Look Dark = new(In(dark: true), Screen: C(0x0F131B), ShadowAlpha: 0x59,
         Ansi: new[]
         {
             C(0x2A3349), C(0xE08072), C(0x7FB58E), C(0xE8A33D), C(0x8AA9D6), C(0xB58AD0), C(0x7CC0CC), C(0xE6E9EF),
@@ -55,22 +47,18 @@ internal sealed record Look(
         return b;
     }
 
-    public LinearGradientBrush Gradient(Color top, Color bottom)
-    {
-        var b = new LinearGradientBrush(top, bottom, 90);
-        b.Freeze();
-        return b;
-    }
+    public Color Edge => Of("RodaBarLine");
+    public Color Text => Of("RodaBarText");
+    public Color Subtext => Of("RodaBarMuted");
+    public Color Accent => Of("RodaAccent");
+    public Color Card => Of("SettingsContentBackground");
+    public Color Room => Of("SettingsWindowBackground");
+    public Brush Rise => (Brush)Controls["RodaBarRise"];
 
-    /// <summary>Roda-Look in these colours.</summary>
-    public ResourceDictionary Controls => _controls ??= new ResourceDictionary
-    {
-        MergedDictionaries = { From("Buttons"), From("Inputs") },
-        ["RodaBarText"] = Brush(Text), ["RodaBarLine"] = Brush(Edge), ["RodaBarAmber"] = Brush(Accent), ["RodaAccent"] = Brush(Accent),
-        ["RodaBarRise"] = Gradient(ButtonTop, ButtonBottom), ["MenuHeaderButtonRaised"] = Gradient(LitTop, LitBottom), ["MenuHeaderButtonSunken"] = Gradient(PressedTop, PressedBottom),
-    };
+    private Color Of(string key) => ((SolidColorBrush)Controls[key]).Color;
 
-    private ResourceDictionary? _controls;
+    /// <summary>Roda-Look in light or dark.</summary>
+    private static ResourceDictionary In(bool dark) => new() { MergedDictionaries = { RodaSettings.Colours(dark), From("Buttons"), From("Inputs"), From("ScrollBar") } };
 
     private static ResourceDictionary From(string file) => new() { Source = new Uri($"/Compitum;component/Roda-Look/{file}.xaml", UriKind.Relative) };
 

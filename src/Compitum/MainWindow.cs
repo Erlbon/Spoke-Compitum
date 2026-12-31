@@ -178,6 +178,7 @@ internal sealed class MainWindow : Window
         _rows.Clear();
         _marks.Clear();
 
+        Resources = _look.Controls;
         Background = _look.Brush(_look.Room);
         FontFamily = RodaFonts.Text;
 
@@ -331,7 +332,7 @@ internal sealed class MainWindow : Window
         var row = new DecoBorder
         {
             CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Cursor = Cursors.Hand, Margin = new Thickness(depth * 18, 0, 0, 4), Child = grid,
-            Background = selected ? _look.Gradient(_look.ButtonTop, _look.ButtonBottom) : Brushes.Transparent,
+            Background = selected ? _look.Rise : Brushes.Transparent,
             BorderBrush = selected ? _look.Brush(_look.Accent) : null,
         };
         row.MouseLeftButtonUp += (_, _) => Open(s);
@@ -524,7 +525,7 @@ internal sealed class MainWindow : Window
         box.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _prompt = new TextBox
         {
-            Resources = _look.Controls, Text = _promptText, FontSize = 14,
+            Text = _promptText, FontSize = 14,
             Margin = new Thickness(10, 6, 10, 6), IsEnabled = _current?.Running == true,
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxLines = 8, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
@@ -769,9 +770,9 @@ internal sealed class MainWindow : Window
     {
         TextBlock text = T(label, 14, _look.Text);
         text.Margin = new Thickness(10, 5, 10, 5);
-        Brush rest = picked ? _look.Gradient(_look.ButtonTop, _look.ButtonBottom) : Brushes.Transparent;
+        Brush rest = picked ? _look.Rise : Brushes.Transparent;
         var row = new DecoBorder { CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1), Cursor = Cursors.Hand, Background = rest, BorderBrush = picked ? _look.Brush(_look.Accent) : null, Child = text };
-        row.MouseEnter += (_, _) => row.Background = _look.Gradient(_look.ButtonTop, _look.ButtonBottom);
+        row.MouseEnter += (_, _) => row.Background = _look.Rise;
         row.MouseLeave += (_, _) => row.Background = rest;
         row.MouseLeftButtonUp += (_, _) => act();
         return row;

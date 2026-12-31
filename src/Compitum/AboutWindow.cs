@@ -42,6 +42,7 @@ internal sealed class AboutWindow : Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
+        Resources = look.Controls;
         Background = look.Brush(look.Card);
         FontFamily = RodaFonts.Text;
         WindowIcon.Follow(this);
