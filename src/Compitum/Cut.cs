@@ -28,9 +28,8 @@ internal sealed class SetIn : Decorator
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        Color s = _look.Shadow;
         dc.DrawRectangle(_look.Brush(_look.Screen), new Pen(_look.Brush(_look.Edge), 1), new Rect(0.5, 0.5, w - 1, h - 1));
-        dc.DrawRectangle(_look.Brush(s, _look.ShadowAlpha), null, new Rect(1, 1, w - 2, 4));
-        dc.DrawRectangle(_look.Brush(s, (byte)(_look.ShadowAlpha * 7 / 10)), null, new Rect(1, 1, 3, h - 2));
+        dc.DrawRectangle(_look.Brush(Colors.Black, _look.ShadowAlpha), null, new Rect(1, 1, w - 2, 4));
+        dc.DrawRectangle(_look.Brush(Colors.Black, (byte)(_look.ShadowAlpha * 7 / 10)), null, new Rect(1, 1, 3, h - 2));
     }
 }
