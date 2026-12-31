@@ -14,12 +14,15 @@ public static class Program
         if (args.Contains("--statusline")) return Dispatch.RunStatusLine(Dispatch.SessionId(After(args, "--statusline")));
         if (args.Contains("--hook")) return Dispatch.SessionId(After(args, "--hook")) is { } session ? Dispatch.RunHook(session) : 0;
 
+        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        RodaLanguage.Start(app.Resources);
+        RodaErrors.Catch(app, "Compitum", RodaLanguage.Norwegian);
         var start = new StartRequest(Environment.CurrentDirectory, After(args, "--open"), Dispatch.SessionId(After(args, "--continue")));
         OneCopy? copy;
         try { copy = OneCopy.ClaimOrHandOver(Dispatch.LockFile, "Compitum." + WindowsIdentity.GetCurrent().User, start, TimeSpan.FromSeconds(10)); }
         catch (TimeoutException)
         {
-            MessageBox.Show("Compitum is already running, but it does not answer.\n\nClose the other Compitum window. Then start Compitum again.",
+            MessageBox.Show(RodaLanguage.Text("Compitum is already running, but it does not answer.\n\nClose the other Compitum window. Then start Compitum again."),
                 "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
             return 1;
         }
@@ -28,13 +31,11 @@ public static class Program
         // The lock is held until the window has saved the list and stopped its sessions.
         using (copy)
         {
-            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-            RodaErrors.Catch(app, "Compitum");
             MainWindow window;
             try { window = new MainWindow(args.Contains("--dark") || RodaSettings.IsDark, start); }
             catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
             {
-                MessageBox.Show($"Compitum cannot read its list of sessions now. Another program may be using it.\n\n{e.Message}\n\nNothing is lost. Start Compitum again.",
+                MessageBox.Show(RodaLanguage.Text($"Compitum cannot read its list of sessions now. Another program may be using it.\n\n{e.Message}\n\nNothing is lost. Start Compitum again."),
                     "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return 1;
             }

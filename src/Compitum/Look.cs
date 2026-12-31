@@ -58,7 +58,12 @@ internal sealed record Look(ResourceDictionary Controls, Color Screen, byte Shad
     private Color Of(string key) => ((SolidColorBrush)Controls[key]).Color;
 
     /// <summary>Roda-Look in light or dark.</summary>
-    private static ResourceDictionary In(bool dark) => new() { MergedDictionaries = { RodaSettings.Colours(dark), From("Window"), From("Inputs"), From("ScrollBar") } };
+    private static ResourceDictionary In(bool dark)
+    {
+        var all = new ResourceDictionary { MergedDictionaries = { RodaSettings.Colours(dark), From("Window"), From("Inputs"), From("ScrollBar") } };
+        if (RodaLanguage.Norwegian) WindowFrame.InNorwegian(all);
+        return all;
+    }
 
     private static ResourceDictionary From(string file) => new() { Source = new Uri($"/Compitum;component/Roda-Look/{file}.xaml", UriKind.Relative) };
 

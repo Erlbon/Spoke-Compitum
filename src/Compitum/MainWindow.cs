@@ -106,7 +106,7 @@ internal sealed class MainWindow : Window
         Client? client = _clients.FirstOrDefault(c => c.Reports);
         if (client is null)
         {
-            MessageBox.Show(this, "Compitum cannot find Claude Code on this PC, so it cannot continue the session.", "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, RodaLanguage.Text("Compitum cannot find Claude Code on this PC, so it cannot continue the session."), "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var session = new LiveSession(client, start.Folder, new SessionRecord { Id = Guid.NewGuid().ToString(), ToolId = start.Continue! });
@@ -316,6 +316,7 @@ internal sealed class MainWindow : Window
         var mark = new MarkView(_look, s.State) { VerticalAlignment = VerticalAlignment.Center };
         _marks.Add(mark);
         TextBlock title = T(ListTitle(s), 14, s.RolledOver ? _look.Subtext : _look.Text, semi: true);
+        RodaLanguage.SetKeep(title, true);
 
         var grid = new Grid { Margin = new Thickness(8, 6, 8, 6) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
@@ -380,7 +381,7 @@ internal sealed class MainWindow : Window
     private static bool AlmostFull(LiveSession s) => s.Running && s.ContextPercent >= FullPercent;
 
     // The list says it too, because a session that fills up is often not the one on the screen.
-    private static string ListTitle(LiveSession s) => AlmostFull(s) ? $"{Math.Round(s.ContextPercent!.Value)}% full · {RowTitle(s)}" : RowTitle(s);
+    private static string ListTitle(LiveSession s) => AlmostFull(s) ? RodaLanguage.Text($"{Math.Round(s.ContextPercent!.Value)}% full") + $" · {RowTitle(s)}" : RowTitle(s);
 
     // Claude Code's short names are capitalised; Antigravity's ids are shown as it lists them.
     private static string Label(string model) => model.Length == 0 || model.Contains('-') ? model : char.ToUpperInvariant(model[0]) + model[1..];
@@ -451,7 +452,8 @@ internal sealed class MainWindow : Window
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _stripMark = new MarkView(_look, _current?.State ?? MarkState.Done, 18) { VerticalAlignment = VerticalAlignment.Center };
         _marks.Add(_stripMark);
-        _stripTitle = T(_current is null ? "Nothing open" : RowTitle(_current), 16, _look.Text, semi: true);
+        _stripTitle = T(_current is null ? RodaLanguage.Text("Nothing open") : RowTitle(_current), 16, _look.Text, semi: true);
+        RodaLanguage.SetKeep(_stripTitle, true);
         _stripTitle.VerticalAlignment = VerticalAlignment.Center;
         _stripContext = T(ContextText(_current), 12, _look.Subtext);
         _stripContext.VerticalAlignment = VerticalAlignment.Center;
@@ -803,7 +805,7 @@ internal sealed class MainWindow : Window
             other.Click += (_, _) =>
             {
                 popup.IsOpen = false;
-                var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "The folder that the session works in", InitialDirectory = _folder };
+                var dialog = new Microsoft.Win32.OpenFolderDialog { Title = RodaLanguage.Text("The folder that the session works in"), InitialDirectory = _folder };
                 if (dialog.ShowDialog(this) == true) _folder = dialog.FolderName;
                 Fill();
                 popup.IsOpen = true;
