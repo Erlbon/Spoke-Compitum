@@ -12,7 +12,7 @@ internal sealed class CutButton : Button
 {
     public CutButton(Look look, string label, string style = "RodaButton", double fontSize = 14)
     {
-        Resources = look.Buttons;
+        Resources = look.Controls;
         SetResourceReference(StyleProperty, style);
         (Content, FontSize, Padding, Focusable) = (new TextBlock { Text = label }, fontSize, new Thickness(13, 4, 13, 4), false);
     }
