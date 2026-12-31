@@ -2,6 +2,7 @@
 
 using System.Security.Principal;
 using System.Windows;
+using Roda.Common;
 
 namespace Compitum;
 
@@ -28,14 +29,16 @@ public static class Program
         using (copy)
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            RodaErrors.Catch(app, "Compitum");
             MainWindow window;
-            try { window = new MainWindow(args.Contains("--dark") || Roda.Common.RodaSettings.IsDark, start); }
+            try { window = new MainWindow(args.Contains("--dark") || RodaSettings.IsDark, start); }
             catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
             {
                 MessageBox.Show($"Compitum cannot read its list of sessions now. Another program may be using it.\n\n{e.Message}\n\nNothing is lost. Start Compitum again.",
                     "Compitum", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return 1;
             }
+            WindowPlace.Remember(window, "Compitum");
             _ = copy.Listen(request => window.Dispatcher.InvokeAsync(() => window.StartedAgain(request)).Task);
             app.SessionEnding += (_, _) => window.AskBeforeClosing = false;   // Windows shuts down: a question would only hold it up
             return app.Run(window);
