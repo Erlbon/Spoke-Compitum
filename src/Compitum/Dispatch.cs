@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Roda.Common;
 
 namespace Compitum;
 
@@ -41,7 +42,8 @@ internal sealed record HookEvent(string SessionId, string Event, string Source);
 
 internal static class Dispatch
 {
-    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Compitum");
+    private static readonly string Folder =
+        RodaSettings.ProgramFolder("Compitum", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Compitum"));
     private static readonly string SessionsFile = Path.Combine(Folder, "sessions.json");
     public static readonly string LockFile = Path.Combine(Folder, "compitum.lock");
     private static readonly string FoldersFile = Path.Combine(Folder, "folders.txt");
